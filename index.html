@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#14101d">
+<title>Ficha de RPG</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header id="topbar">
+  <div class="char-switch">
+    <select id="charSelect" aria-label="Personagem ativo"></select>
+    <button id="btnNewChar" class="icon-btn" title="Novo personagem">＋</button>
+    <button id="btnEditChar" class="icon-btn" title="Editar personagem">✏️</button>
+  </div>
+  <div id="charHead"></div>
+</header>
+<main id="app"></main>
+<nav id="tabbar">
+  <button data-tab="sessao" class="on">⚔️<span>Sessão</span></button>
+  <button data-tab="ficha">📋<span>Ficha</span></button>
+  <button data-tab="skills">✨<span>Skills</span></button>
+  <button data-tab="dados">🎲<span>Dados</span></button>
+</nav>
+<div id="modalWrap" hidden>
+  <div id="modalCard">
+    <div class="modal-head"><b id="modalTitle"></b><button id="modalClose" class="icon-btn">✕</button></div>
+    <form id="modalForm"></form>
+  </div>
+</div>
+<div id="toast" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>
