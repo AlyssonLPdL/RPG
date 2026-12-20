@@ -282,6 +282,7 @@ function render(){
       .filter(Boolean).join(' · ')+'</div></div>';
   document.querySelectorAll('#tabbar button').forEach(b=>b.classList.toggle('on',b.dataset.tab===tab));
   const app=document.getElementById('app');
+  app.dataset.tab=tab;
   if(tab==='sessao') app.innerHTML=viewSessao(c);
   else if(tab==='ficha') app.innerHTML=viewFicha(c);
   else if(tab==='skills') app.innerHTML=viewSkills(c);
