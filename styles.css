@@ -257,17 +257,29 @@ input[type=color]{width:100%; height:49px; border:1px solid var(--line); border-
 .info-cell .k{display:block; font-size:11px; font-weight:900; letter-spacing:.08em;
   text-transform:uppercase; color:var(--mut)}
 .info-cell .v{display:block; font-size:16px; font-weight:800; margin-top:2px; overflow-wrap:anywhere}
-.attr-row{display:flex; justify-content:space-between; align-items:center; gap:10px;
-  padding:11px 2px; border-bottom:1px solid #2c2347}
+/* grade de colunas fixas: rótulo | bolinhas | dado — nada depende do
+   tamanho do nome, então toda linha alinha igual no celular e no PC */
+.attr-row{display:grid; grid-template-columns:82px minmax(0,1fr) 38px;
+  align-items:center; column-gap:9px;
+  padding:10px 2px; border-bottom:1px solid #2c2347}
 .attr-row:last-child{border-bottom:0}
-.attr-name b{display:inline-block; min-width:42px; color:var(--accent)}
-.attr-val{display:inline-flex; align-items:center; justify-content:center; width:27px; height:27px;
-  border-radius:9px; margin-left:8px; font-weight:900; font-size:14px;
+.attr-name{display:flex; flex-direction:column; gap:3px; min-width:0}
+.attr-top{display:flex; align-items:center; gap:8px}
+.attr-top b{color:var(--accent); font-size:15px; letter-spacing:.02em}
+.attr-full{color:var(--mut); font-size:12px; font-weight:650; line-height:1.15;
+  white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.attr-val{display:inline-flex; align-items:center; justify-content:center; width:26px; height:26px;
+  flex:0 0 26px; border-radius:9px; font-weight:900; font-size:14px;
   background:color-mix(in srgb,var(--accent) 24%, var(--field));
   border:1px solid color-mix(in srgb,var(--accent) 52%, var(--line))}
-.dots{display:flex; gap:6px}
-.dots button{width:27px; height:27px; border-radius:50%; padding:0;
+.dots{display:grid; grid-template-columns:repeat(6,minmax(0,27px)); gap:6px;
+  justify-content:end; align-items:center}
+.dots button{width:100%; aspect-ratio:1; height:auto; min-height:0; border-radius:50%; padding:0;
   border:2px solid color-mix(in srgb,var(--accent) 72%, var(--line)); background:transparent}
+.attr-roll-btn{width:38px; height:38px; padding:0; border-radius:12px; font-size:17px;
+  display:flex; align-items:center; justify-content:center;
+  border:1px solid var(--line); background:var(--card2); color:var(--txt)}
+.attr-roll-btn:hover{border-color:var(--accent)}
 .dots button:hover{background:color-mix(in srgb,var(--accent) 42%, transparent)}
 .dots button.f{background:linear-gradient(145deg,color-mix(in srgb,var(--accent) 72%, #fff),var(--accent));
   border-color:var(--accent); box-shadow:0 3px 9px color-mix(in srgb,var(--accent) 42%, transparent)}

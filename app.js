@@ -315,6 +315,7 @@ const WEAPON_ICONS=['⚔️','🗡️','🏹','🪓','🔨','🪄','🔮','🛡�
 const ITEM_ICONS=['🎒','🃏','⚔️','🏹','🛡️','🧪','🔮','📿','💍','🗝️','📜','🔥','❄️','⚡','💎','🍖'];
 const ACCENTS=['#8b5cf6','#22c55e','#ef4444','#f59e0b','#06b6d4','#ec4899','#eab308','#64748b'];
 const LS_KEY='rpg-site-v1';
+const LS_BACKUP_KEY='rpg-site-last-backup';
 
 function blankChar(){
   return {id:uid(),name:'Novo personagem',icon:'⚔️',player:'',classe:'',level:1,race:'',age:'',gender:'',
@@ -479,6 +480,34 @@ function save(){
     if(!saveWarned){saveWarned=true;
       try{toast('⚠️ Não consegui salvar neste navegador (armazenamento cheio?). Exporta um backup JSON.')}catch(_){}}
   }
+}
+/* Backup: nome do arquivo com data/hora (não sobrescreve o anterior) e
+   registro do último export NESTE navegador (chave separada: importar um
+   backup de outro aparelho não finge que este aqui já exportou). */
+function pad2(n){return String(n).padStart(2,'0')}
+function backupFileName(now){
+  const d=now instanceof Date?now:new Date(now);
+  return 'rpg-backup-'+d.getFullYear()+'-'+pad2(d.getMonth()+1)+'-'+pad2(d.getDate())+'-'+pad2(d.getHours())+pad2(d.getMinutes())+'.json';
+}
+function lastBackupAt(){
+  try{
+    const raw=localStorage.getItem(LS_BACKUP_KEY);
+    if(!raw)return null;
+    const d=new Date(raw);
+    return isNaN(d.getTime())?null:d;
+  }catch(e){return null}
+}
+function markBackup(now){
+  try{localStorage.setItem(LS_BACKUP_KEY,(now instanceof Date?now:new Date(now)).toISOString())}catch(e){}
+}
+function lastBackupText(now){
+  const last=lastBackupAt();
+  if(!last)return '⚠️ Nenhum backup exportado neste navegador ainda.';
+  const ref=now instanceof Date?now:new Date();
+  const when=pad2(last.getDate())+'/'+pad2(last.getMonth()+1)+'/'+last.getFullYear()+' às '+pad2(last.getHours())+':'+pad2(last.getMinutes());
+  const days=Math.floor((ref-last)/86400000);
+  if(days>=7)return '⚠️ Último backup: '+when+' (há '+days+' dias). Vale exportar um novo.';
+  return '✅ Último backup: '+when+'.';
 }
 function char(){return state.chars.find(c=>c.id===state.activeId)||state.chars[0]||null}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]))}
@@ -794,11 +823,11 @@ function viewFicha(c){
 
   h+='<section class="card"><h2>💪 Atributos <span class="mini">toca nas bolinhas</span></h2>';
   for(const [k,n] of ATTRS){
-    h+='<div class="attr-row"><span class="attr-name"><b>'+k+'</b>'+n+
-      '<span class="attr-val">'+c.attrs[k]+'</span></span><span class="dots">'+
+    h+='<div class="attr-row"><span class="attr-name"><span class="attr-top"><b>'+k+'</b>'+
+      '<span class="attr-val">'+c.attrs[k]+'</span></span>'+
+      '<span class="attr-full">'+n+'</span></span><span class="dots">'+
       [1,2,3,4,5,6].map(i=>'<button class="'+(i<=c.attrs[k]?'f':'')+'" data-act="attr" data-k="'+k+'" data-v="'+i+'" aria-label="'+n+' '+i+'"></button>').join('')+
-      '<button class="small-btn" data-act="attr-roll" data-k="'+k+'" aria-label="Rolar '+n+'">🎲</button>'+
-      '</span></div>';
+      '</span><button class="attr-roll-btn" data-act="attr-roll" data-k="'+k+'" aria-label="Rolar '+n+'" title="Rolar '+n+'">🎲</button></div>';
   }
   h+=resultBox('attr');
   h+='<div class="note">O atributo diz quantos d20 você rola pra acertar (INT 4 = 4d20, vale o maior). Tocar na bolinha mais alta já preenchida diminui o atributo. A Inteligência define os pontos de perícia (19 + INT).</div></section>';
@@ -875,6 +904,7 @@ function viewFicha(c){
 
   h+='<section class="card"><h2>💾 Backup</h2>'+
     '<div class="note">Tudo salva sozinho neste navegador (localStorage). Exporta o JSON pra guardar uma cópia ou levar pra outro aparelho — importar substitui os personagens atuais.</div>'+
+    '<div class="note">'+esc(lastBackupText())+'</div>'+
     '<div class="btn-row"><button class="big ghost" data-act="export">⬇️ Exportar JSON</button>'+
     '<button class="big ghost" data-act="import">⬆️ Importar JSON</button></div>'+
     '<input type="file" id="importFile" accept="application/json,.json" hidden></section>';
@@ -2065,12 +2095,14 @@ function handleAction(c,ds,el){
   if(a==='free-chip'){rollFree(c,ds.v);return}
   if(a==='export'){
     normalizeState(state);
+    const now=new Date();
     const blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'});
     const link=document.createElement('a');
     link.href=URL.createObjectURL(blob);
-    link.download='rpg-backup.json';
+    link.download=backupFileName(now);
     document.body.appendChild(link); link.click(); link.remove();
     setTimeout(()=>URL.revokeObjectURL(link.href),4000);
+    markBackup(now); render();
     toast('Backup exportado!');return;
   }
 }
@@ -2127,5 +2159,8 @@ if(typeof module!=='undefined' && module.exports){
   module.exports.resultBox=resultBox;
   module.exports.clearActionResults=clearActionResults;
   module.exports.getLastResult=()=>lastResult;
+  module.exports.backupFileName=backupFileName;
+  module.exports.lastBackupText=lastBackupText;
+  module.exports.markBackup=markBackup;
   module.exports.setStateForTest=(st,lr)=>{state=normalizeState(st)||st;lastResult=lr||{};resultCollapsed=new Set()};
 }
