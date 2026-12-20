@@ -209,6 +209,14 @@ input[type=color]{width:100%; height:49px; border:1px solid var(--line); border-
   box-shadow:0 0 0 1px color-mix(in srgb,var(--gold) 45%, transparent),0 8px 22px rgba(0,0,0,.32)}
 .result.is-fail{border-color:color-mix(in srgb,var(--bad) 70%, var(--line));
   background:linear-gradient(160deg,color-mix(in srgb,var(--bad) 16%, var(--deep)),var(--deep) 68%)}
+/* controles do card de resultado: minimizar (▾/▸) e fechar (✕) */
+.result-bar{float:right; display:flex; gap:6px; margin:0 0 6px 10px}
+.result-ctl{width:38px; height:38px; min-height:38px; padding:0; border-radius:11px;
+  border:1px solid var(--line); background:color-mix(in srgb,var(--deep) 72%, transparent);
+  color:var(--txt); font-size:16px; font-weight:800; line-height:1}
+.result-ctl:hover{border-color:var(--accent)}
+.result.collapsed{min-height:0; padding-top:12px; padding-bottom:12px}
+.result.collapsed .result-body{max-height:1.7em; overflow:hidden}
 .result .tot{font-size:29px; font-weight:900; letter-spacing:-.01em; font-variant-numeric:tabular-nums}
 .result-title{display:block; font-size:16.5px; margin-bottom:2px}
 .result .die{opacity:.72; font-variant-numeric:tabular-nums}

@@ -361,6 +361,30 @@ function zoriel(){
 
 let state=null, tab='sessao', skillFilter={nature:'todas',funcao:'todas'};
 let lastResult={};   // html por área: weapon, dados, skill:<id>...
+let resultCollapsed=new Set(); // chaves de resultado minimizadas
+/* Resultado é HTML guardado da rolagem: se atributo/perícia/buff mudar ou o
+   turno passar, ele fica velho (ex.: card diz 4d20 e resultado antigo 5d20).
+   Por isso toda mudança que afeta a conta limpa os resultados de ação. */
+function setResult(key,html){lastResult[key]=html;resultCollapsed.delete(key)}
+function clearResult(key){delete lastResult[key];resultCollapsed.delete(key)}
+function clearActionResults(){
+  for(const k of Object.keys(lastResult))
+    if(k!=='freeFormula'&&k!=='turn') clearResult(k);
+}
+function resetResults(){lastResult={};resultCollapsed=new Set()}
+function resultBox(key){
+  const html=lastResult[key]; if(!html) return '';
+  const collapsed=resultCollapsed.has(key);
+  const keyAttr=String(key).replace(/"/g,'&quot;');
+  return '<div class="result'+(collapsed?' collapsed':'')+'">'+
+    '<div class="result-bar">'+
+    '<button class="result-ctl" data-act="result-toggle" data-key="'+keyAttr+'" '+
+      'aria-expanded="'+(!collapsed)+'" title="'+(collapsed?'Expandir resultado':'Minimizar resultado')+'" '+
+      'aria-label="'+(collapsed?'Expandir resultado':'Minimizar resultado')+'">'+(collapsed?'▸':'▾')+'</button>'+
+    '<button class="result-ctl" data-act="result-close" data-key="'+keyAttr+'" '+
+      'title="Fechar resultado" aria-label="Fechar resultado">✕</button></div>'+
+    '<div class="result-body">'+html+'</div></div>';
+}
 function safeId(id){return typeof id==='string'&&/^[A-Za-z0-9_-]+$/.test(id)?id:uid()}
 function numOr(v,fb){return Number.isFinite(+v)?+v:fb}
 function strOr(v,fb){return typeof v==='string'?v:(fb||'')}
@@ -642,7 +666,7 @@ function summonBlock(c,a){
   h+='<div class="actions">'+
     '<button class="small-btn primary" data-act="summon-add" data-id="'+a.id+'"'+(inField.length>=s.max?' disabled':'')+'>＋ Invocar '+esc(icon)+' ('+mpCostText(c,a.mp||0)+')</button>'+
     '<button class="small-btn" data-act="summon-roll" data-id="'+a.id+'"'+(inField.length?'':' disabled')+'>🎲 Rolar '+inField.length+' '+esc(mName)+'(s)</button></div>';
-  if(lastResult['summon:'+a.id]) h+='<div class="result">'+lastResult['summon:'+a.id]+'</div>';
+  h+=resultBox('summon:'+a.id);
   return h;
 }
 function abilityCard(c,a,opts){
@@ -668,7 +692,7 @@ function abilityCard(c,a,opts){
        '<button class="small-btn danger" data-act="ability-del" data-id="'+a.id+'">Excluir</button>';
   }
   h+='</div>';
-  if(lastResult['ability:'+a.id]) h+='<div class="result">'+lastResult['ability:'+a.id]+'</div>';
+  h+=resultBox('ability:'+a.id);
   return h+'</div>';
 }
 
@@ -736,7 +760,7 @@ function viewSessao(c){
         (weapon.mp?' ('+mpCostText(c,weapon.mp)+')':'')+'</button>'+
         '<div class="actions"><button class="small-btn" data-act="weapon-edit" data-id="'+esc(weapon.id)+'">✏️ Editar</button>'+
         '<button class="small-btn danger" data-act="weapon-del" data-id="'+esc(weapon.id)+'">Excluir</button></div>';
-      if(lastResult.weapon)h+='<div class="result">'+lastResult.weapon+'</div>';
+      h+=resultBox('weapon');
       h+='</div>';
     }
   }
@@ -794,7 +818,7 @@ function viewFicha(c){
       '<button class="small-btn" data-act="attr-roll" data-k="'+k+'" aria-label="Rolar '+n+'">🎲</button>'+
       '</span></div>';
   }
-  if(lastResult.attr)h+='<div class="result">'+lastResult.attr+'</div>';
+  h+=resultBox('attr');
   h+='<div class="note">O atributo diz quantos d20 você rola pra acertar (INT 4 = 4d20, vale o maior). Tocar na bolinha mais alta já preenchida diminui o atributo. A Inteligência define os pontos de perícia (19 + INT).</div></section>';
 
   const pp=periciaPoints(c);
@@ -821,7 +845,7 @@ function viewFicha(c){
       '<button class="small-btn" data-act="pericia-roll" data-id="'+p.id+'" aria-label="Rolar '+esc(p.name)+'">🎲</button>'+
       '</span></div>';
   }
-  if(lastResult.pericia) h+='<div class="result">'+lastResult.pericia+'</div>';
+  h+=resultBox('pericia');
   h+='</section>';
 
   h+='<section class="card"><h2>⚔️ Armas <button class="small-btn primary" data-act="weapon-new">＋ Arma</button></h2>';
@@ -843,7 +867,7 @@ function viewFicha(c){
            :'<button class="small-btn primary" data-act="weapon-equip" data-id="'+esc(w.id)+'">Equipar</button>')+
       '<button class="small-btn" data-act="weapon-edit" data-id="'+esc(w.id)+'">✏️ Editar</button>'+
       '<button class="small-btn danger" data-act="weapon-del" data-id="'+esc(w.id)+'">Excluir</button></div>';
-    if(isEq&&lastResult.weapon)h+='<div class="result">'+lastResult.weapon+'</div>';
+    if(isEq)h+=resultBox('weapon');
     h+='</div>';
   }
   h+='</section>';
@@ -862,7 +886,7 @@ function viewFicha(c){
     h+='<div class="actions"><button class="small-btn primary" data-act="item-use" data-id="'+it.id+'">▶ Usar / rolar'+(it.mp?' ('+mpCostText(c,it.mp)+')':'')+'</button>'+
       '<button class="small-btn" data-act="item-edit" data-id="'+it.id+'">✏️ Editar</button>'+
       '<button class="small-btn danger" data-act="item-del" data-id="'+it.id+'">Excluir</button></div>';
-    if(lastResult['item:'+it.id]) h+='<div class="result">'+lastResult['item:'+it.id]+'</div>';
+    h+=resultBox('item:'+it.id);
     h+='</div>';
   }
   h+='</section>';
@@ -945,7 +969,7 @@ function viewDados(c){
     '<div class="chips" style="margin-top:12px">'+
     ['1d20','1d20+5','2d4','2d4+5','4d20','2d6+2','1d8+1d4','1d100']
       .map(f=>'<button class="chip" data-act="free-chip" data-v="'+f+'">'+f+'</button>').join('')+'</div>';
-  if(lastResult.free) h+='<div class="result">'+lastResult.free+'</div>';
+  h+=resultBox('free');
   h+='<div class="note">Aceita <b>4d20</b>, <b>2d4+5</b>, <b>1d8+1d4</b>, <b>+5</b> fixo... Em 1d20, 20 natural é crítico e 1 natural é falha completa.</div></section>';
   h+=logCard(30);
   return h;
@@ -964,8 +988,8 @@ function attackWithWeapon(c){
     critAt:w.critAt||20,periciaBonus:gate.bonus,
     buffHitFlat:bt.hitFlat,buffHitDice:bt.hitDice||null,
     damageFormula:w.formula||null,buffDmgFormula:bt.dmgDice||null,buffDmgFlat:bt.dmgFlat});
-  lastResult.weapon=actionResultHtml((w.icon||'⚔️')+' '+w.name,r,per?gate.msg:'',
-    {base:w.mp||0,paid:paidMp},c);
+  setResult('weapon',actionResultHtml((w.icon||'⚔️')+' '+w.name,r,per?gate.msg:'',
+    {base:w.mp||0,paid:paidMp},c));
   log(c.name+' · '+w.name+': acerto '+r.hitTotal+
     (r.isCrit?' CRÍTICO':'')+(r.isFail?' FALHA COMPLETA':'')+
     (r.damage?' · dano '+r.damage.total:''));
@@ -1025,7 +1049,7 @@ function useAbility(c,a){
   if(!parts.length) parts.push('▶ <b>'+esc(a.icon||'')+' '+esc(a.name)+'</b> usada.'+(a.duration?' Duração: '+esc(a.duration)+'.':''));
   if(a.mp||a.cooldown) parts.push('<span class="note">'+
     [a.mp?mpPaidText(c,a.mp,paidMp):'',a.cooldown?'cooldown '+a.cooldown+' rodadas':''].filter(Boolean).join(' · ')+'</span>');
-  lastResult['ability:'+a.id]=parts.join('<br>');
+  setResult('ability:'+a.id,parts.join('<br>'));
   if(!a.formula) log(c.name+' usou '+a.name+(a.mp?' ('+mpPaidText(c,a.mp,paidMp)+')':''));
   render();
 }
@@ -1058,6 +1082,7 @@ function passTurn(c){
       if(c[k]>before) notes.push('🌿 '+p.name+': +'+(c[k]-before)+' '+k.toUpperCase());
     }
   }
+  clearActionResults(); /* resultado da rodada anterior sai da tela; histórico guarda */
   lastResult.turn='Rodada '+c.round+': '+(notes.length?notes.join(' · '):'nada pra descontar.');
   log(c.name+' passou pra rodada '+c.round);
   render();
@@ -1066,7 +1091,7 @@ function rollFree(c,formula){
   const f=(formula||'').trim();
   lastResult.freeFormula=f;
   const r=rollFormula(f);
-  if(!r){lastResult.free='⚠️ Fórmula inválida. Ex.: 2d4+5, 4d20, +5';render();return}
+  if(!r){setResult('free','⚠️ Fórmula inválida. Ex.: 2d4+5, 4d20, +5');render();return}
   let extra='';
   const terms=parseFormula(f);
   if(terms.length===1&&terms[0].type==='dice'&&terms[0].q===1&&terms[0].sides===20){
@@ -1074,7 +1099,7 @@ function rollFree(c,formula){
     if(nat===20) extra='<br><span class="crit">💥 20 NATURAL — crítico!</span>';
     if(nat===1) extra='<br><span class="fail">💀 1 NATURAL — falha completa!</span>';
   }
-  lastResult.free='<b class="result-title">🎲 '+esc(f)+'</b>'+esc(formulaText(r))+' = <span class="tot">'+r.total+'</span>'+extra;
+  setResult('free','<b class="result-title">🎲 '+esc(f)+'</b>'+esc(formulaText(r))+' = <span class="tot">'+r.total+'</span>'+extra);
   log(c.name+' · rolador livre '+f+' = '+r.total);
   render();
 }
@@ -1204,7 +1229,7 @@ function editChar(c,isNew){
       c.eco=ecoOf(c);
       if(!c.name)c.name='Sem nome';
       modalOnClose=null;
-      if(isNew){state.chars.push(c);state.activeId=c.id;lastResult={}}
+      if(isNew){state.chars.push(c);state.activeId=c.id;resetResults()}
       closeForm(); render(); toast(isNew?'Personagem criado!':'Personagem salvo.');
     };
   }
@@ -1795,7 +1820,7 @@ function editWeapon(c,w){
         'Excluir a arma '+d.name+' de vez?','Excluir',()=>{
           c.weapons=c.weapons.filter(x=>x.id!==d.id);
           if(c.equippedWeaponId===d.id)c.equippedWeaponId=c.weapons.length?c.weapons[0].id:'';
-          lastResult.weapon='';render();},
+          clearResult('weapon');render();},
         ()=>editWeapon(c,orig))});
   }
   paint();
@@ -1828,6 +1853,14 @@ function bindView(c){
   app.querySelectorAll('[data-act]').forEach(el=>{
     el.onclick=()=>handleAction(c,el.dataset,el);
   });
+  /* tocar no título do resultado minimiza/expande */
+  app.querySelectorAll('.result').forEach(box=>{
+    const title=box.querySelector('.result-title');
+    const toggle=box.querySelector('[data-act="result-toggle"]');
+    if(title&&toggle){title.style.cursor='pointer';
+      title.title='Minimizar/expandir resultado';
+      title.onclick=()=>handleAction(c,toggle.dataset,toggle);}
+  });
   app.querySelectorAll('[data-act-change]').forEach(el=>{
     el.onchange=()=>handleChange(c,el.dataset,el);
   });
@@ -1850,7 +1883,7 @@ function bindView(c){
           const imported=normalizeState({chars,
             activeId:data&&data.activeId,log:data&&data.log});
           if(!imported){toast('Arquivo inválido. Tem que ser o JSON exportado daqui.');return}
-          state=imported;lastResult={};render();toast('Backup importado!');
+          state=imported;resetResults();render();toast('Backup importado!');
         });
     }).catch(()=>toast('Não consegui ler o arquivo.'));
     imp.value='';
@@ -1861,6 +1894,7 @@ function handleChange(c,ds,el){
     const b=c.buffs.find(x=>x.id===ds.id); if(!b)return;
     b.active=el.checked;
     if(b.active&&b.duration>0&&b.durationLeft<=0)b.durationLeft=b.duration;
+    clearActionResults();
     render();
   }
   if(ds.actChange==='regen-toggle'){
@@ -1870,6 +1904,12 @@ function handleChange(c,ds,el){
 }
 function handleAction(c,ds,el){
   const a=ds.act;
+  if(a==='result-close'){clearResult(ds.key);render();return}
+  if(a==='result-toggle'){
+    if(resultCollapsed.has(ds.key)) resultCollapsed.delete(ds.key);
+    else resultCollapsed.add(ds.key);
+    render();return;
+  }
   if(a==='res'){const k=ds.k,max=k==='hp'?c.hpMax:c.mpMax;
     c[k]=Math.max(0,Math.min(max,c[k]+(+ds.d)));render();return}
   if(a==='rest'){const k=ds.k;c[k]=k==='hp'?c.hpMax:c.mpMax;
@@ -1877,7 +1917,7 @@ function handleAction(c,ds,el){
   if(a==='pass-turn'){passTurn(c);return}
   if(a==='weapon-attack'){attackWithWeapon(c);return}
   if(a==='weapon-equip'){
-    if(c.weapons.some(w=>w.id===ds.id)){c.equippedWeaponId=ds.id;lastResult.weapon='';render()}
+    if(c.weapons.some(w=>w.id===ds.id)){c.equippedWeaponId=ds.id;clearResult('weapon');render()}
     return}
   if(a==='weapon-new'){editWeapon(c,null);return}
   if(a==='weapon-edit'){editWeapon(c,c.weapons.find(y=>y.id===ds.id));return}
@@ -1885,7 +1925,7 @@ function handleAction(c,ds,el){
     if(x)confirmModal('Excluir arma','Excluir a arma '+x.name+' de vez?','Excluir',()=>{
       c.weapons=c.weapons.filter(y=>y.id!==ds.id);
       if(c.equippedWeaponId===ds.id)c.equippedWeaponId=c.weapons.length?c.weapons[0].id:'';
-      lastResult.weapon='';render();});return}
+      clearResult('weapon');render();});return}
   if(a==='ability-use'){const x=c.abilities.find(y=>y.id===ds.id);if(x)useAbility(c,x);return}
   if(a==='ability-new'){editAbility(c,null);return}
   if(a==='ability-edit'){editAbility(c,c.abilities.find(y=>y.id===ds.id));return}
@@ -1909,7 +1949,7 @@ function handleAction(c,ds,el){
       hitFormula:sm.hitFormula,hitBonus:sm.hitBonus,
       damageFormula:sm.damageFormula,critAt:sm.critAt||x.critAt||20});
     let totalDmg=0;
-    lastResult['summon:'+x.id]='<b class="result-title">'+esc(icon)+' '+esc(mName)+' — '+results.length+' em campo</b> '+
+    setResult('summon:'+x.id,'<b class="result-title">'+esc(icon)+' '+esc(mName)+' — '+results.length+' em campo</b> '+
       '<span class="note">ataque '+esc(sm.hitFormula)+' · dano '+esc(sm.damageFormula)+'</span><br>'+
       results.map((r,i)=>{
         totalDmg+=r.damageTotal;
@@ -1922,7 +1962,7 @@ function handleAction(c,ds,el){
            (atk.isCrit?' <span class="crit">💥 CRÍTICO ('+atk.nat+' ≥ '+atk.critAt+'), dano duplicado!</span>':'')+
            (atk.damage?' · 💢 '+esc(formulaText(atk.damage))+' = <b>'+atk.damage.total+'</b>':'')));
         return esc(icon)+' <b>'+esc(mName)+' #'+(i+1)+'</b><br>'+lines.join('<br>');
-      }).join('<br>')+'<br>Dano total: <span class="tot">'+totalDmg+'</span>';
+      }).join('<br>')+'<br>Dano total: <span class="tot">'+totalDmg+'</span>');
     log(c.name+' · '+icon+' '+mName+' x'+results.length+': dano total '+totalDmg);
     render();return;
   }
@@ -1964,10 +2004,10 @@ function handleAction(c,ds,el){
         critAt:it.critAt||20,periciaBonus:gate.bonus,
         buffHitFlat:bt.hitFlat,buffHitDice:bt.hitDice||null,
         damageFormula:it.formula,buffDmgFormula:bt.dmgDice||null,buffDmgFlat:bt.dmgFlat});
-      lastResult['item:'+it.id]=actionResultHtml(it.name,r,per?gate.msg:'',{base:it.mp,paid:paidMp},c);
+      setResult('item:'+it.id,actionResultHtml(it.name,r,per?gate.msg:'',{base:it.mp,paid:paidMp},c));
       log(c.name+' · '+it.name+': acerto '+r.hitTotal+(r.isCrit?' CRÍTICO':'')+(r.isFail?' FALHA COMPLETA':'')+(r.damage?' · dano '+r.damage.total:''));
     }else{
-      lastResult['item:'+it.id]='▶ <b>'+esc(it.name)+'</b> usado.'+(it.mp?' '+mpPaidText(c,it.mp,paidMp):'');
+      setResult('item:'+it.id,'▶ <b>'+esc(it.name)+'</b> usado.'+(it.mp?' '+mpPaidText(c,it.mp,paidMp):''));
       log(c.name+' usou '+it.name);
     }
     render();return;
@@ -1983,6 +2023,7 @@ function handleAction(c,ds,el){
       if(cur<=0)return;
       p.bonus=Math.max(0,cur+d);
     }
+    clearActionResults(); /* bônus mudou: resultado antigo não vale mais */
     render();return;
   }
   if(a==='pericia-roll'){
@@ -1992,28 +2033,29 @@ function handleAction(c,ds,el){
     const bonus=p.bonus+(pb?pb.bonus:0);
     const r=rollActionCore({attr:useAttr,attrValue:attrValue(c,useAttr),
       critAt:20,periciaBonus:bonus});
-    lastResult.pericia='<b class="result-title">🎲 '+esc(p.name)+'</b> '+
+    setResult('pericia','<b class="result-title">🎲 '+esc(p.name)+'</b> '+
       esc(useAttr)+' '+r.diceCount+'d20 ['+diceListHtml(r)+'] → <b>'+r.nat+'</b> + '+bonus+
       ' = <span class="tot">'+r.hitTotal+'</span>'+
       (pb&&pb.altAttr?'<div class="note">usando '+esc(useAttr)+' pela passiva (perícia é '+esc(p.attr)+')</div>':'')+
       (r.isCrit?'<br><span class="crit">💥 CRÍTICO — maior dado '+r.nat+', acerto garantido!</span>':'')+
-      (r.isFail?'<br><span class="fail">💀 FALHA COMPLETA — maior dado 1!</span>':'');
+      (r.isFail?'<br><span class="fail">💀 FALHA COMPLETA — maior dado 1!</span>':''));
     log(c.name+' · '+p.name+': '+r.hitTotal+(r.isCrit?' CRÍTICO':r.isFail?' FALHA COMPLETA':''));
     render();return;
   }
   if(a==='attr-roll'){
     const k=ds.k, found=ATTRS.find(([x])=>x===k); if(!found)return;
     const r=rollActionCore({attr:k,attrValue:attrValue(c,k),critAt:20});
-    lastResult.attr='<b class="result-title">🎲 '+esc(found[1])+' ('+k+' '+r.diceCount+')</b> '+
+    setResult('attr','<b class="result-title">🎲 '+esc(found[1])+' ('+k+' '+r.diceCount+')</b> '+
       r.diceCount+'d20 ['+diceListHtml(r)+'] → maior <span class="tot">'+r.nat+'</span>'+
       (r.isCrit?'<br><span class="crit">💥 CRÍTICO — maior dado '+r.nat+'!</span>':'')+
-      (r.isFail?'<br><span class="fail">💀 FALHA COMPLETA — maior dado 1!</span>':'');
+      (r.isFail?'<br><span class="fail">💀 FALHA COMPLETA — maior dado 1!</span>':''));
     log(c.name+' · '+found[1]+': maior dado '+r.nat+(r.isCrit?' CRÍTICO':r.isFail?' FALHA COMPLETA':''));
     render();return;
   }
   if(a==='attr'){
     const k=ds.k,v=+ds.v;
     c.attrs[k]=(c.attrs[k]===v)?v-1:v;
+    clearActionResults(); /* nº de d20 mudou: resultado antigo não vale mais */
     render();return;
   }
   if(a==='accent'){c.accent=ds.v;render();return}
@@ -2024,7 +2066,7 @@ function handleAction(c,ds,el){
       'Excluir '+c.name+' de vez? Skills, passivas e inventário dele somem junto.',
       'Excluir',()=>{
         state.chars=state.chars.filter(x=>x.id!==c.id);
-        state.activeId=state.chars[0].id;lastResult={};render();
+        state.activeId=state.chars[0].id;resetResults();render();
       });return;
   }
   if(a==='filter-nature'){skillFilter.nature=ds.v;render();return}
@@ -2048,7 +2090,7 @@ function handleAction(c,ds,el){
 if(typeof document!=='undefined'){
   state=loadState();
   document.getElementById('charSelect').onchange=e=>{
-    state.activeId=e.target.value;lastResult={};render();
+    state.activeId=e.target.value;resetResults();render();
   };
   document.getElementById('btnNewChar').onclick=()=>editChar(blankChar(),true);
   document.getElementById('btnEditChar').onclick=()=>editChar(char(),false);
@@ -2090,5 +2132,8 @@ if(typeof module!=='undefined' && module.exports){
   module.exports.confirmModal=confirmModal;
   module.exports.closeForm=closeForm;
   module.exports.handleAction=handleAction;
-  module.exports.setStateForTest=(st,lr)=>{state=normalizeState(st)||st;lastResult=lr||{}};
+  module.exports.resultBox=resultBox;
+  module.exports.clearActionResults=clearActionResults;
+  module.exports.getLastResult=()=>lastResult;
+  module.exports.setStateForTest=(st,lr)=>{state=normalizeState(st)||st;lastResult=lr||{};resultCollapsed=new Set()};
 }
