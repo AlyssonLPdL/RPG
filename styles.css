@@ -121,6 +121,17 @@ input[type=color]{width:100%; height:48px; border:1px solid var(--line); border-
 .per-row:last-child{border-bottom:0}
 .per-row .bonus{font-weight:900; color:var(--accent); min-width:38px; text-align:right}
 .per-row .attr-tag{color:var(--mut); font-size:12px; font-weight:700}
+.per-row .per-name{flex:1; min-width:0}
+.per-bonus-ctl{display:flex; align-items:center; gap:6px; flex-shrink:0}
+.per-bonus-ctl .bonus{min-width:34px; text-align:center}
+.per-bonus-ctl .small-btn{padding:8px 11px}
+.per-bonus-ctl .small-btn:disabled{cursor:not-allowed}
+.per-points{border:1px solid var(--accent); border-radius:12px; padding:10px 12px;
+  margin:4px 0 8px; font-size:15px; line-height:1.45}
+.per-points b{color:var(--accent)}
+.per-points-sub{display:block; color:var(--mut); font-size:12px; font-weight:700; margin-top:2px}
+.per-points.over{border-color:var(--bad); color:var(--bad)}
+.per-points.over b{color:var(--bad)}
 
 /* minions */
 .minion{display:flex; align-items:center; gap:8px; border:1px solid var(--line);

@@ -116,6 +116,54 @@ function rollSummonsCore(cfg, rng){
   }
   return results;
 }
+/* Perícias são FIXAS: mesma lista, mesma ordem, nome e atributo travados
+   pra todo personagem. Só o bônus muda por personagem. */
+const FIXED_PERICIAS=[
+  ['Luta','FOR'],['Atirar','DES'],['Arcano','INT'],['Esquiva','DES'],
+  ['Investigar','INT'],['Fortitude','CON'],['Furtividade','DES'],
+  ['Intimidação','PRE'],['Medicina','INT'],['Percepção','PRE'],
+  ['Persuasão','PRE'],['Profissão','INT']
+];
+function fixedPericias(bonuses){
+  return FIXED_PERICIAS.map(([name,attr])=>({id:uid(),name,attr,
+    bonus:bonuses&&Number.isFinite(+bonuses[name])?+bonuses[name]:0}));
+}
+/* Normaliza qualquer lista antiga/importada pra lista fixa: preserva id e
+   bônus das que casarem por nome (id preservado mantém o vínculo de
+   skill/combo/item), descarta extras e faltantes entram com bônus 0. */
+function normalizePericias(list){
+  const old=Array.isArray(list)?list:[];
+  const usedIds=new Set();
+  return FIXED_PERICIAS.map(([name,attr])=>{
+    const found=old.find(x=>x&&typeof x.name==='string'&&
+      x.name.trim().toLowerCase()===name.toLowerCase());
+    let id=found&&found.id!=null&&String(found.id)!==''?found.id:uid();
+    if(usedIds.has(id)) id=uid();
+    usedIds.add(id);
+    return {id,name,attr,bonus:found&&Number.isFinite(+found.bonus)?+found.bonus:0};
+  });
+}
+/* Distribuição de pontos de perícia: total = 19 + Inteligência (bolinhas),
+   máximo 5 de bônus base em cada perícia. Bônus de passiva (ex.: Enganador
+   +3) é separado: não conta no total nem no limite. Personagem antigo ou
+   importado acima do permitido não perde pontos — só trava novos aumentos
+   até regularizar. */
+const PERICIA_POINTS_BASE=19;
+const PERICIA_BONUS_MAX=5;
+function periciaPoints(c){
+  const int=c&&c.attrs&&Number.isFinite(+c.attrs.INT)?+c.attrs.INT:0;
+  const total=PERICIA_POINTS_BASE+int;
+  const used=((c&&Array.isArray(c.pericias))?c.pericias:[])
+    .reduce((s,p)=>s+(p&&Number.isFinite(+p.bonus)?+p.bonus:0),0);
+  return {int,total,used,remaining:total-used};
+}
+function canIncreasePericia(c,p){
+  return !!p&&(Number.isFinite(+p.bonus)?+p.bonus:0)<PERICIA_BONUS_MAX&&
+    periciaPoints(c).remaining>0;
+}
+function canDecreasePericia(p){
+  return !!p&&(Number.isFinite(+p.bonus)?+p.bonus:0)>0;
+}
 /* ECO: reduz o custo de MP de tudo. Custo final nunca é negativo. */
 function ecoOf(c){
   const eco=c?+c.eco:0;
@@ -127,7 +175,7 @@ function mpCostWithEco(cost,eco){
   return Math.max(0,base-discount);
 }
 if(typeof module!=='undefined' && module.exports){
-  module.exports={parseFormula,rollFormula,formulaText,periciaGate,rollComboCore,rollSummonsCore,ecoOf,mpCostWithEco};
+  module.exports={parseFormula,rollFormula,formulaText,periciaGate,rollComboCore,rollSummonsCore,ecoOf,mpCostWithEco,FIXED_PERICIAS,fixedPericias,normalizePericias,PERICIA_POINTS_BASE,PERICIA_BONUS_MAX,periciaPoints,canIncreasePericia,canDecreasePericia};
 }
 
 /* ================= dados / estado ================= */
@@ -140,20 +188,15 @@ function blankChar(){
   return {id:uid(),name:'Novo personagem',player:'',classe:'',level:1,race:'',age:'',gender:'',
     photo:'',accent:'#8b5cf6',hp:10,hpMax:10,mp:10,mpMax:10,eco:0,armor:0,initiative:0,round:1,
     attrs:{FOR:1,DES:1,CON:1,INT:1,PRE:1},
-    pericias:[],abilities:[],passives:[],buffs:[],items:[],combos:[]};
+    pericias:fixedPericias(),abilities:[],passives:[],buffs:[],items:[],combos:[]};
 }
 function zoriel(){
   const c=blankChar();
   Object.assign(c,{name:'Zoriel',player:'Alysson',classe:'Ilusionista',level:6,race:'Elfo',
     age:'????',gender:'Macho alfa',accent:'#8b5cf6',hp:22,hpMax:34,mp:28,mpMax:42,
     armor:2,initiative:3,attrs:{FOR:2,DES:3,CON:2,INT:5,PRE:3}});
-  const per=(name,attr,bonus)=>({id:uid(),name,attr,bonus});
-  c.pericias=[
-    per('Luta','FOR',0),per('Atirar','DES',2),per('Arcano','INT',5),per('Esquiva','DES',3),
-    per('Investigar','INT',2),per('Fortitude','CON',0),per('Furtividade','DES',3),
-    per('Intimidação','PRE',0),per('Medicina','INT',0),per('Percepção','PRE',2),
-    per('Persuasão','PRE',2),per('Profissão','INT',0)
-  ];
+  c.pericias=fixedPericias({Atirar:2,Arcano:5,Esquiva:3,Investigar:2,
+    Furtividade:3,'Percepção':2,'Persuasão':2});
   const arcano=c.pericias.find(p=>p.name==='Arcano');
   c.abilities=[
     {id:uid(),name:'Canhão de Sementes',kind:'summon',nature:'magica',element:'Planta',
@@ -196,6 +239,11 @@ let lastResult={};   // html por área: combo, dados, skill:<id>...
 function normalizeChar(c){
   if(!c||typeof c!=='object') return c;
   c.eco=ecoOf(c); /* personagem antigo/import sem ECO assume 0 */
+  c.pericias=normalizePericias(c.pericias); /* perícias fixas, bônus preservado */
+  const validPer=new Set(c.pericias.map(p=>p.id));
+  for(const key of ['abilities','items','combos'])
+    if(Array.isArray(c[key])) for(const x of c[key])
+      if(x&&x.periciaId&&!validPer.has(x.periciaId)) x.periciaId='';
   return c;
 }
 function loadState(){
@@ -460,15 +508,26 @@ function viewFicha(c){
   }
   h+='<div class="note">Tocar na bolinha já preenchida mais alta diminui. Valor atual aparece no título ao segurar.</div></section>';
 
-  h+='<section class="card"><h2>Perícias <button class="small-btn" data-act="pericia-new">＋ Perícia</button></h2>';
-  if(!c.pericias.length) h+='<div class="empty">Nenhuma perícia. Toca em ＋ Perícia.</div>';
+  const pp=periciaPoints(c);
+  h+='<section class="card"><h2>Perícias <span class="mini">fixas · ajusta só o bônus</span></h2>';
+  h+='<div class="per-points'+(pp.remaining<0?' over':'')+'">Pontos: <b>'+pp.used+'/'+pp.total+'</b> · '+
+    (pp.remaining<0
+      ?'⚠️ <b>'+Math.abs(pp.remaining)+' acima do limite</b> — diminui alguma perícia ou sobe a INT pra regularizar'
+      :'restam <b>'+pp.remaining+'</b>')+
+    '<span class="per-points-sub">Total = 19 + INT ('+pp.int+') · máx. '+PERICIA_BONUS_MAX+' em cada · bônus de passiva não conta</span></div>';
   for(const p of c.pericias){
     const pb=passiveBonusFor(c,p);
-    h+='<div class="per-row"><span>'+esc(p.name)+' <span class="attr-tag">'+p.attr+
-      (pb&&pb.altAttr?' / '+pb.altAttr+' (passiva)':'')+'</span></span>'+
-      '<span class="bonus">+'+(p.bonus+(pb?pb.bonus:0))+'</span>'+
-      '<button class="small-btn" data-act="pericia-roll" data-id="'+p.id+'">🎲</button>'+
-      '<button class="small-btn" data-act="pericia-edit" data-id="'+p.id+'">✏️</button></div>';
+    const canInc=canIncreasePericia(c,p), canDec=canDecreasePericia(p);
+    const incWhy=p.bonus>=PERICIA_BONUS_MAX?'Limite de '+PERICIA_BONUS_MAX+' nesta perícia':'Sem pontos sobrando';
+    h+='<div class="per-row"><span class="per-name">'+esc(p.name)+' <span class="attr-tag">'+p.attr+
+      (pb&&pb.altAttr?' / '+pb.altAttr+' (passiva)':'')+
+      (pb?' · '+(pb.bonus>=0?'+':'')+pb.bonus+' passiva':'')+'</span></span>'+
+      '<span class="per-bonus-ctl">'+
+      '<button class="small-btn" data-act="pericia-bonus" data-id="'+p.id+'" data-d="-1"'+(canDec?'':' disabled')+' aria-label="Diminuir bônus de '+esc(p.name)+'">−</button>'+
+      '<span class="bonus">'+(p.bonus>=0?'+':'')+p.bonus+'</span>'+
+      '<button class="small-btn" data-act="pericia-bonus" data-id="'+p.id+'" data-d="1"'+(canInc?'':' disabled title="'+incWhy+'"')+' aria-label="Aumentar bônus de '+esc(p.name)+'">＋</button>'+
+      '<button class="small-btn" data-act="pericia-roll" data-id="'+p.id+'" aria-label="Rolar '+esc(p.name)+'">🎲</button>'+
+      '</span></div>';
   }
   if(lastResult.pericia) h+='<div class="result">'+lastResult.pericia+'</div>';
   h+='</section>';
@@ -739,19 +798,6 @@ function editChar(c,isNew){
     render(); toast(isNew?'Personagem criado!':'Personagem salvo.');
   });
 }
-function editPericia(c,p){
-  const isNew=!p; if(isNew)p={id:uid(),name:'',attr:'FOR',bonus:0};
-  openForm(isNew?'Nova perícia':'Editar perícia',[
-    {k:'name',label:'Nome',value:p.name,placeholder:'Ex.: Luta'},
-    {k:'attr',label:'Atributo ligado',type:'select',options:attrOptions(),value:p.attr},
-    {k:'bonus',label:'Bônus',type:'number',value:p.bonus}
-  ],data=>{
-    if(!data.name){toast('Dá um nome pra perícia.');return}
-    Object.assign(p,data);
-    if(isNew)c.pericias.push(p);
-    render();
-  },isNew?null:()=>{c.pericias=c.pericias.filter(x=>x.id!==p.id);render()});
-}
 function editAbility(c,a){
   const isNew=!a;
   if(isNew)a={id:uid(),name:'',kind:'skill',nature:'magica',element:'',functions:['Dano'],
@@ -816,7 +862,8 @@ function editPassive(c,p){
     {k:'regenAmount',label:'Regeneração por rodada (0 = não regenera)',type:'number',value:rg.amount},
     {k:'regenResource',label:'Regenera',type:'select',value:rg.resource,options:[['mp','🔵 MP'],['hp','❤️ HP']]},
     {k:'regenCondition',label:'Condição da regeneração',value:rg.condition,placeholder:'Ex.: na floresta'},
-    {k:'pbPericia',label:'Bônus em perícia: nome da perícia (vazio = nenhum)',value:pb.periciaName,placeholder:'Ex.: Persuasão'},
+    {k:'pbPericia',label:'Bônus em perícia',type:'select',value:pb.periciaName,
+     options:[['','Nenhuma']].concat(FIXED_PERICIAS.map(([n,a])=>[n,n+' ('+a+')']))},
     {k:'pbBonus',label:'Bônus em perícia: valor',type:'number',value:pb.bonus},
     {k:'pbAltAttr',label:'Pode usar atributo alternativo',type:'select',value:pb.altAttr,
      options:[['','Não']].concat(attrOptions())}
@@ -1015,8 +1062,19 @@ function handleAction(c,ds,el){
     }
     render();return;
   }
-  if(a==='pericia-new'){editPericia(c,null);return}
-  if(a==='pericia-edit'){editPericia(c,c.pericias.find(y=>y.id===ds.id));return}
+  if(a==='pericia-bonus'){
+    const p=c.pericias.find(y=>y.id===ds.id); if(!p)return;
+    const d=+ds.d||0, cur=Number.isFinite(+p.bonus)?+p.bonus:0;
+    if(d>0){
+      if(cur>=PERICIA_BONUS_MAX){toast(p.name+' já tá no limite de '+PERICIA_BONUS_MAX+'.');return}
+      if(periciaPoints(c).remaining<=0){toast('Sem pontos de perícia sobrando (19 + INT).');return}
+      p.bonus=Math.min(PERICIA_BONUS_MAX,cur+d);
+    }else if(d<0){
+      if(cur<=0)return;
+      p.bonus=Math.max(0,cur+d);
+    }
+    render();return;
+  }
   if(a==='pericia-roll'){
     const p=c.pericias.find(y=>y.id===ds.id); if(!p)return;
     const pb=passiveBonusFor(c,p);
