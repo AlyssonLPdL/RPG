@@ -305,18 +305,22 @@ if(typeof module!=='undefined' && module.exports){
 /* ================= dados / estado ================= */
 const ATTRS=[['FOR','Força'],['DES','Destreza'],['CON','Constituição'],['INT','Inteligência'],['PRE','Presença']];
 const FUNCOES=['Dano','Buff','Heal','Suporte','Controle','Utilidade'];
+const CHAR_ICONS=['⚔️','🎭','🕷️','🧙','🧝','💀','🐺','🔥','❄️','⚡','🌙','☀️','🛡️','🏹','🔮','👁️','🩸','🌿','🐉','👻'];
+const PASSIVE_ICONS=['🌿','🎭','👁️','🛡️','💚','🔥','❄️','⚡','🌙','🕸️','🐺','💀','✨','🌀','🩸','🧠'];
+const BUFF_ICONS=['✨','🙏','💪','🛡️','🔥','⚡','💚','🌙','☀️','🌀','🎯','💢','🧊','🌿','👁️','🩸'];
+const ITEM_ICONS=['🎒','🃏','⚔️','🏹','🛡️','🧪','🔮','📿','💍','🗝️','📜','🔥','❄️','⚡','💎','🍖'];
 const ACCENTS=['#8b5cf6','#22c55e','#ef4444','#f59e0b','#06b6d4','#ec4899','#eab308','#64748b'];
 const LS_KEY='rpg-site-v1';
 
 function blankChar(){
-  return {id:uid(),name:'Novo personagem',player:'',classe:'',level:1,race:'',age:'',gender:'',
+  return {id:uid(),name:'Novo personagem',icon:'⚔️',player:'',classe:'',level:1,race:'',age:'',gender:'',
     photo:'',accent:'#8b5cf6',hp:10,hpMax:10,mp:10,mpMax:10,eco:0,armor:0,initiative:0,round:1,
     attrs:{FOR:1,DES:1,CON:1,INT:1,PRE:1},
     pericias:fixedPericias(),abilities:[],passives:[],buffs:[],items:[],combos:[]};
 }
 function zoriel(){
   const c=blankChar();
-  Object.assign(c,{name:'Zoriel',player:'Alysson',classe:'Ilusionista',level:6,race:'Elfo',
+  Object.assign(c,{name:'Zoriel',icon:'🎭',player:'Alysson',classe:'Ilusionista',level:6,race:'Elfo',
     age:'????',gender:'Macho alfa',accent:'#8b5cf6',hp:22,hpMax:34,mp:28,mpMax:42,
     armor:2,initiative:3,attrs:{FOR:2,DES:3,CON:2,INT:5,PRE:3}});
   c.pericias=fixedPericias({Atirar:2,Arcano:5,Esquiva:3,Investigar:2,
@@ -335,18 +339,18 @@ function zoriel(){
      effects:[],buffEffect:{name:'Disfarçado (+3 Furtividade)',hitFlat:0,hitDice:'',dmgFlat:0,dmgDice:'',duration:3}}
   ];
   c.passives=[
-    {id:uid(),name:'Amigo da Floresta',desc:'Recupera 1 MP por rodada enquanto estiver na floresta.',
+    {id:uid(),name:'Amigo da Floresta',icon:'🌿',desc:'Recupera 1 MP por rodada enquanto estiver na floresta.',
      regen:{resource:'mp',amount:1,condition:'na floresta',active:true},periciaBonus:null},
-    {id:uid(),name:'Enganador',desc:'Recebe +3 em Persuasão e pode persuadir usando Inteligência.',
+    {id:uid(),name:'Enganador',icon:'🎭',desc:'Recebe +3 em Persuasão e pode persuadir usando Inteligência.',
      regen:null,periciaBonus:{periciaName:'Persuasão',bonus:3,altAttr:'INT'}}
   ];
   c.items=[
-    {id:uid(),name:'Baralho Encantado (lvl 1 INT)',formula:'2d6+2',mp:0,attr:'INT',periciaId:arcano.id,critAt:20,
+    {id:uid(),name:'Baralho Encantado (lvl 1 INT)',icon:'🃏',formula:'2d6+2',mp:0,attr:'INT',periciaId:arcano.id,critAt:20,
      desc:'2d6+2 arcano. Trocar o naipe das cartas do baralho: 3 MP.\n• Copas — as cartas passam a curar 1d4+1 quando disparadas em aliados.\n• Paus — dobra o multiplicador de crítico para (20/X2) e o dano base passa a ser 2d4+INT ao disparar 3 cartas; o naipe é resetado.'}
   ];
   c.buffs=[
-    {id:uid(),name:'Bênção',hitFlat:2,hitDice:'',dmgFlat:0,dmgDice:'',duration:3,durationLeft:3,active:false},
-    {id:uid(),name:'Dano extra',hitFlat:0,hitDice:'',dmgFlat:0,dmgDice:'1d4',duration:0,durationLeft:0,active:false}
+    {id:uid(),name:'Bênção',icon:'🙏',hitFlat:2,hitDice:'',dmgFlat:0,dmgDice:'',duration:3,durationLeft:3,active:false},
+    {id:uid(),name:'Dano extra',icon:'💢',hitFlat:0,hitDice:'',dmgFlat:0,dmgDice:'1d4',duration:0,durationLeft:0,active:false}
   ];
   c.combos=[
     {id:uid(),name:'Baralho Encantado',actionName:'Disparar carta',attr:'INT',periciaId:arcano.id,
@@ -363,6 +367,10 @@ let lastResult={};   // html por área: combo, dados, skill:<id>...
 function normalizeChar(c){
   if(!c||typeof c!=='object') return c;
   c.eco=ecoOf(c); /* personagem antigo/import sem ECO assume 0 */
+  if(!c.icon)c.icon='⚔️'; /* ícone do personagem (dados antigos ganham padrão) */
+  for(const key of ['passives','buffs','items'])
+    if(Array.isArray(c[key]))for(const x of c[key])
+      if(x&&!x.icon)x.icon=key==='passives'?'🌿':key==='buffs'?'✨':'🎒';
   c.pericias=normalizePericias(c.pericias); /* perícias fixas, bônus preservado */
   if(Array.isArray(c.abilities)) c.abilities.forEach(normalizeAbility);
   const validPer=new Set(c.pericias.map(p=>p.id));
@@ -401,16 +409,6 @@ function passiveBonusFor(c,pericia){
 }
 function activeBuffTotals(c){
   let hitFlat=0,dmgFlat=0; const hitDice=[],dmgDice=[];
-  for(const a of c.abilities){
-    if(a.kind==='summon'&&a.summon&&a.summon.duration>0&&a.summon.inField.length){
-      const icon=a.summon.icon||a.icon||'🐺', mName=a.summon.minionName||a.name;
-      a.summon.inField.forEach(m=>{if(m.roundsLeft!=null)m.roundsLeft--});
-      const gone=a.summon.inField.filter(m=>m.roundsLeft!=null&&m.roundsLeft<=0).length;
-      a.summon.inField=a.summon.inField.filter(m=>m.roundsLeft==null||m.roundsLeft>0);
-      if(gone) notes.push(icon+' '+gone+' '+mName+' sumiu (fim da duração)');
-      else if(a.summon.inField.length) notes.push(icon+' '+mName+' −1 rodada de duração');
-    }
-  }
   for(const b of c.buffs){ if(!b.active) continue;
     hitFlat+=+b.hitFlat||0; dmgFlat+=+b.dmgFlat||0;
     if(b.hitDice) hitDice.push(b.hitDice);
@@ -429,7 +427,7 @@ function mpPaidText(c,baseCost,paid){
   return eco>0 ? '−'+paid+' MP ('+base+' MP → '+paid+' MP · ECO −'+eco+')' : '−'+paid+' MP';
 }
 function comboResultHtml(title,r,gateMsg,mpCost,c){
-  let h='<b>'+esc(title)+'</b><br>🎲 d20 (<b>'+r.nat+'</b>)';
+  let h='<b class="result-title">'+esc(title)+'</b>🎲 d20 (<b>'+r.nat+'</b>)';
   if(r.periciaBonus) h+=' + perícia '+r.periciaBonus;
   if(r.buffHitFlat) h+=' + buffs '+(r.buffHitFlat>0?'+':'')+r.buffHitFlat;
   if(r.buffHitDice) h+=' + '+esc(formulaText(r.buffHitDice));
@@ -459,9 +457,9 @@ function render(){
   sel.innerHTML=state.chars.map(x=>'<option value="'+x.id+'"'+(x.id===c.id?' selected':'')+'>'+
     esc(x.name)+(x.classe?' · '+esc(x.classe)+' '+x.level:'')+'</option>').join('');
   document.getElementById('charHead').innerHTML=
-    (c.photo?'<img src="'+esc(c.photo)+'" alt="">':'<div class="avatar-fallback">'+esc((c.name||'?')[0].toUpperCase())+'</div>')+
-    '<div><h1>'+esc(c.name)+'</h1><div class="sub">'+
-    [c.classe?esc(c.classe)+' '+c.level:'',esc(c.race),c.player?'jogador: '+esc(c.player):'']
+    (c.photo?'<img src="'+esc(c.photo)+'" alt="">':'<div class="avatar-fallback">'+esc(c.icon||'⚔️')+'</div>')+
+    '<div><h1>'+esc(c.name)+'<span class="level-badge">Nv. '+esc(c.level)+'</span></h1><div class="sub">'+
+    [esc(c.classe),esc(c.race),c.player?'jogador: '+esc(c.player):'']
       .filter(Boolean).join(' · ')+'</div></div>';
   document.querySelectorAll('#tabbar button').forEach(b=>b.classList.toggle('on',b.dataset.tab===tab));
   const app=document.getElementById('app');
@@ -501,19 +499,25 @@ function buffDesc(b){
 function summonBlock(c,a){
   const s=a.summon, inField=s.inField||[];
   const icon=s.icon||a.icon||'🐺', mName=s.minionName||a.name;
-  let h='<div style="margin-top:10px"><b>'+esc(icon)+' '+esc(mName)+' em campo: '+inField.length+'/'+s.max+'</b>'+
-    ' <span class="note">ataque '+esc(s.hitFormula||('1d20+'+(s.hitBonus||0)))+
+  let h='<div class="summon-head"><b>'+esc(icon)+' '+esc(mName)+' em campo</b>'+
+    '<span class="tag sum">'+inField.length+'/'+s.max+'</span></div>'+
+    '<div class="note">ataque '+esc(s.hitFormula||('1d20+'+(s.hitBonus||0)))+
     ' · dano '+esc(s.damageFormula)+' · HP '+s.hpMax+' cada'+
     (s.critAt&&s.critAt<20?' · crítico '+s.critAt+'–20':'')+
-    (s.duration>0?' · dura '+s.duration+' rodada'+(s.duration>1?'s':''):'')+'</span></div>';
+    (s.duration>0?' · dura '+s.duration+' rodada'+(s.duration>1?'s':''):'')+'</div>';
   if(s.special) h+='<p>'+esc(s.special)+'</p>';
   inField.forEach((m,i)=>{
-    h+='<div class="minion"><span style="flex:1">'+esc(icon)+' '+esc(mName)+' #'+(i+1)+
-      (m.roundsLeft!=null?' <span class="note">⏳ '+m.roundsLeft+' rodada'+(m.roundsLeft>1?'s':'')+'</span>':'')+'</span>'+
-      '<button class="pm" data-act="minion-hp" data-id="'+a.id+'" data-i="'+i+'" data-d="-1">−</button>'+
-      '<span class="hp-num">❤️ '+m.hp+'/'+m.hpMax+'</span>'+
-      '<button class="pm" data-act="minion-hp" data-id="'+a.id+'" data-i="'+i+'" data-d="1">+</button>'+
-      '<button class="pm" data-act="minion-remove" data-id="'+a.id+'" data-i="'+i+'" title="Remover">✕</button></div>';
+    const pct=m.hpMax?Math.max(0,Math.min(100,100*m.hp/m.hpMax)):0;
+    h+='<div class="minion"><div class="minion-top"><span class="icon-tile">'+esc(icon)+'</span>'+
+      '<span class="grow"><b>'+esc(mName)+' #'+(i+1)+'</b>'+
+      (m.roundsLeft!=null?'<span class="attr-tag" style="display:block;color:var(--mut);font-size:11.5px;font-weight:700">⏳ '+m.roundsLeft+' rodada'+(m.roundsLeft>1?'s':'')+' restante'+(m.roundsLeft>1?'s':'')+'</span>':'')+
+      '</span><span class="hp-num">❤️ '+m.hp+'/'+m.hpMax+'</span></div>'+
+      '<div class="bar"><i style="width:'+pct+'%"></i></div>'+
+      '<div class="minion-controls">'+
+      '<button class="pm" data-act="minion-hp" data-id="'+a.id+'" data-i="'+i+'" data-d="-1" aria-label="Dano no '+esc(mName)+' '+(i+1)+'">−1</button>'+
+      '<button class="pm" data-act="minion-hp" data-id="'+a.id+'" data-i="'+i+'" data-d="1" aria-label="Curar '+esc(mName)+' '+(i+1)+'">+1</button>'+
+      '<span class="spacer"></span>'+
+      '<button class="pm" data-act="minion-remove" data-id="'+a.id+'" data-i="'+i+'" title="Remover de campo" aria-label="Remover '+esc(mName)+' '+(i+1)+'">✕</button></div></div>';
   });
   h+='<div class="actions">'+
     '<button class="small-btn primary" data-act="summon-add" data-id="'+a.id+'"'+(inField.length>=s.max?' disabled':'')+'>＋ Invocar '+esc(icon)+' ('+mpCostText(c,a.mp||0)+')</button>'+
@@ -523,7 +527,8 @@ function summonBlock(c,a){
 }
 function abilityCard(c,a,opts){
   opts=opts||{};
-  let h='<div class="entry"><div class="head"><b class="name">'+esc(a.icon||defaultSkillIcon(a))+' '+esc(a.name)+'</b></div>'+tagsHtml(c,a);
+  let h='<div class="entry"><div class="head"><span class="icon-tile">'+esc(a.icon||defaultSkillIcon(a))+'</span>'+
+    '<span class="grow"><b class="name">'+esc(a.name)+'</b><br>'+tagsHtml(c,a)+'</span></div>';
   const meta=[];
   if(a.kind!=='summon'&&a.formula) meta.push('rolagem '+a.formula);
   if(a.attr) meta.push('atributo '+a.attr);
@@ -532,7 +537,7 @@ function abilityCard(c,a,opts){
   if(a.duration) meta.push('duração '+a.duration);
   if(a.cooldown) meta.push('cooldown '+a.cooldown);
   if(a.kind!=='summon'&&a.critAt&&a.critAt<20) meta.push('crítico '+a.critAt+'–20');
-  if(meta.length) h+='<p>'+esc(meta.join(' · '))+'</p>';
+  if(meta.length) h+='<p class="meta">'+esc(meta.join(' · '))+'</p>';
   if(a.desc) h+='<p>'+esc(a.desc)+'</p>';
   if(a.kind==='summon'&&a.summon) h+=summonBlock(c,a);
   h+='<div class="actions">';
@@ -548,65 +553,73 @@ function abilityCard(c,a,opts){
 }
 
 /* ================= aba Sessão ================= */
+function resPanel(c,k,icon,label){
+  const cur=c[k],max=c[k+'Max'];
+  const pct=max?Math.max(0,Math.min(100,100*cur/max)):0;
+  return '<div class="res-panel"><div class="res-head"><b>'+icon+' '+label+'</b>'+
+    '<span class="res-num">'+cur+' <small>/ '+max+'</small></span></div>'+
+    '<div class="bar '+k+(pct<=25?' low':'')+'"><i style="width:'+pct+'%"></i></div>'+
+    '<div class="res-controls"><div class="pm-group">'+
+    '<button class="pm" data-act="res" data-k="'+k+'" data-d="-5" aria-label="'+label+' menos 5">−5</button>'+
+    '<button class="pm" data-act="res" data-k="'+k+'" data-d="-1" aria-label="'+label+' menos 1">−1</button></div>'+
+    '<span class="res-mid">'+Math.round(pct)+'%</span><div class="pm-group">'+
+    '<button class="pm" data-act="res" data-k="'+k+'" data-d="1" aria-label="'+label+' mais 1">+1</button>'+
+    '<button class="pm" data-act="res" data-k="'+k+'" data-d="5" aria-label="'+label+' mais 5">+5</button></div></div></div>';
+}
 function viewSessao(c){
-  const hpPct=c.hpMax?Math.max(0,Math.min(100,100*c.hp/c.hpMax)):0;
-  const mpPct=c.mpMax?Math.max(0,Math.min(100,100*c.mp/c.mpMax)):0;
-  let h='<section class="card"><h2>Modo sessão <span class="mini">Rodada '+c.round+
-    ' · 🛡️ '+c.armor+' · ⚡ iniciativa '+c.initiative+' · 🌀 ECO '+ecoOf(c)+'</span></h2>';
-  h+='<div class="res-row"><b>❤️ HP</b></div><div class="bar hp"><i style="width:'+hpPct+'%"></i></div>'+
-    '<div class="res-row"><div class="pm-group">'+
-    '<button class="pm" data-act="res" data-k="hp" data-d="-5">−5</button>'+
-    '<button class="pm" data-act="res" data-k="hp" data-d="-1">−1</button></div>'+
-    '<div class="res-num">'+c.hp+' / '+c.hpMax+'</div><div class="pm-group">'+
-    '<button class="pm" data-act="res" data-k="hp" data-d="1">+1</button>'+
-    '<button class="pm" data-act="res" data-k="hp" data-d="5">+5</button></div></div>';
-  h+='<div class="res-row" style="margin-top:14px"><b>🔵 MP</b></div><div class="bar mp"><i style="width:'+mpPct+'%"></i></div>'+
-    '<div class="res-row"><div class="pm-group">'+
-    '<button class="pm" data-act="res" data-k="mp" data-d="-5">−5</button>'+
-    '<button class="pm" data-act="res" data-k="mp" data-d="-1">−1</button></div>'+
-    '<div class="res-num">'+c.mp+' / '+c.mpMax+'</div><div class="pm-group">'+
-    '<button class="pm" data-act="res" data-k="mp" data-d="1">+1</button>'+
-    '<button class="pm" data-act="res" data-k="mp" data-d="5">+5</button></div></div>';
+  let h='<section class="card"><h2>⚔️ Modo sessão</h2>'+
+    '<div class="stat-chips">'+
+    '<span class="stat-chip">🔄 Rodada '+c.round+'</span>'+
+    '<span class="stat-chip">🛡️ Armadura '+c.armor+'</span>'+
+    '<span class="stat-chip">⚡ Iniciativa '+c.initiative+'</span>'+
+    '<span class="stat-chip">🌀 ECO '+ecoOf(c)+'</span></div>';
+  h+=resPanel(c,'hp','❤️','HP');
+  h+=resPanel(c,'mp','🔵','MP');
   for(const p of c.passives){
-    if(p.regen) h+='<label class="switch-row" style="margin-top:12px"><span>🌿 '+esc(p.name)+
+    if(p.regen) h+='<label class="switch-row'+(p.regen.active?' on':'')+'"><span>'+esc(p.icon||'🌿')+' <b>'+esc(p.name)+'</b>'+
       '<span class="sub">+'+p.regen.amount+' '+(p.regen.resource==='mp'?'MP':'HP')+'/rodada'+
       (p.regen.condition?' — '+esc(p.regen.condition):'')+'</span></span>'+
       '<input type="checkbox" data-act-change="regen-toggle" data-id="'+p.id+'"'+(p.regen.active?' checked':'')+'></label>';
   }
   h+='<button class="big" data-act="pass-turn">⏭️ PASSAR TURNO</button>'+
-    '<div class="btn-row"><button class="big ghost" data-act="rest" data-k="mp">Descanso: MP cheio</button>'+
-    '<button class="big ghost" data-act="rest" data-k="hp">Descanso: HP cheio</button></div>';
+    '<div class="btn-row"><button class="big ghost" data-act="rest" data-k="mp">💤 MP cheio</button>'+
+    '<button class="big ghost" data-act="rest" data-k="hp">💤 HP cheio</button></div>';
   if(lastResult.turn) h+='<div class="note">'+esc(lastResult.turn)+'</div>';
   h+='</section>';
 
-  /* combo */
+  /* combo como construtor em etapas */
   if(!comboDraft) comboDraft={name:'',actionName:'Ataque',attr:'FOR',periciaId:'',formula:'1d6',mp:0,critAt:20};
   const cd=comboDraft;
   const per=periciaById(c,cd.periciaId);
   const gate=periciaGate(per,cd.attr,passiveBonusFor(c,per));
-  h+='<section class="card"><h2>⚔️ Combo <span class="mini">acerto + buffs + dano</span></h2>';
+  h+='<section class="card"><h2>💥 Combo <span class="mini">acerto + buffs + dano</span></h2>';
   if(c.combos.length){
-    h+='<div class="chips">'+c.combos.map(x=>'<button class="chip" data-act="combo-load" data-id="'+x.id+'">'+esc(x.name)+'</button>').join('')+'</div>';
+    h+='<div class="section-label">Presets salvos</div><div class="chips">'+
+      c.combos.map(x=>'<button class="chip'+(cd.name===x.name?' on':'')+'" data-act="combo-load" data-id="'+x.id+'">⭐ '+esc(x.name)+'</button>').join('')+'</div>';
   }
-  h+='<div class="grid2"><div><label class="f">Ação / golpe</label>'+
-    '<input type="text" id="cbAction" value="'+esc(cd.actionName)+'"></div>'+
-    '<div><label class="f">Atributo da ação</label><select id="cbAttr">'+
-    ATTRS.map(([k,n])=>'<option value="'+k+'"'+(cd.attr===k?' selected':'')+'>'+k+' · '+n+'</option>').join('')+
-    '</select></div></div>';
-  h+='<label class="f">Perícia (só vale se o atributo bater)</label><select id="cbPericia">'+
-    '<option value="">Nenhuma</option>'+
-    c.pericias.map(p=>'<option value="'+p.id+'"'+(cd.periciaId===p.id?' selected':'')+'>'+
-      esc(p.name)+' +'+p.bonus+' ('+p.attr+')</option>').join('')+'</select>';
+  h+='<div class="section-label"><span class="step-num">1</span> Ação</div>'+
+    '<input type="text" id="cbAction" value="'+esc(cd.actionName)+'" placeholder="Ex.: Bater, disparar carta, Toxic Bite...">'+
+    '<label class="f">Atributo da ação</label><div class="chips pick-chips">'+
+    ATTRS.map(([k,n])=>'<button type="button" class="chip'+(cd.attr===k?' on':'')+'" data-act="combo-attr" data-v="'+k+'" title="'+n+'">'+k+'</button>').join('')+
+    '</div><input type="hidden" id="cbAttr" value="'+esc(cd.attr)+'">';
+  h+='<div class="section-label"><span class="step-num">2</span> Perícia <span style="text-transform:none;letter-spacing:0">(só vale se o atributo bater)</span></div>'+
+    '<div class="chips pick-chips"><button type="button" class="chip'+(!cd.periciaId?' on':'')+'" data-act="combo-pericia" data-v="">Nenhuma</button>'+
+    c.pericias.map(p=>'<button type="button" class="chip'+(cd.periciaId===p.id?' on':'')+'" data-act="combo-pericia" data-v="'+p.id+'">'+
+      esc(p.name)+' +'+p.bonus+' <small>('+p.attr+')</small></button>').join('')+
+    '</div><input type="hidden" id="cbPericia" value="'+esc(cd.periciaId||'')+'">';
   if(per) h+='<div class="'+(gate.active?'ok-msg':'warn')+'">'+esc(gate.msg)+'</div>';
-  h+='<div class="grid3"><div><label class="f">Dano</label><input type="text" id="cbFormula" value="'+esc(cd.formula)+'" placeholder="2d4+5"></div>'+
-    '<div><label class="f">Custo MP</label><input type="number" id="cbMp" min="0" value="'+cd.mp+'"></div>'+
-    '<div><label class="f">Crítico ≥</label><input type="number" id="cbCrit" min="2" max="20" value="'+cd.critAt+'"></div></div>';
-  if(cd.mp) h+='<div class="note">Custo com ECO: '+mpCostText(c,cd.mp)+'</div>';
+  h+='<div class="section-label"><span class="step-num">3</span> Dano e custo</div>'+
+    '<div class="grid3"><div><label class="f">💢 Dano</label><input type="text" id="cbFormula" value="'+esc(cd.formula)+'" placeholder="2d4+5"></div>'+
+    '<div><label class="f">🔵 Custo MP</label><input type="number" id="cbMp" min="0" value="'+cd.mp+'" inputmode="numeric"></div>'+
+    '<div><label class="f">💥 Crítico ≥</label><input type="number" id="cbCrit" min="2" max="20" value="'+cd.critAt+'" inputmode="numeric"></div></div>';
+  if(cd.mp) h+='<div class="note">Custo com ECO: <b>'+mpCostText(c,cd.mp)+'</b></div>';
 
-  h+='<label class="f">Buffs ligados neste combo</label>';
-  if(!c.buffs.length) h+='<div class="note">Nenhum buff cadastrado. Cadastra na aba Skills.</div>';
+  h+='<div class="section-label"><span class="step-num">4</span> Buffs ligados</div>';
+  if(!c.buffs.length) h+='<div class="empty"><span class="empty-icon">✨</span>Nenhum buff cadastrado ainda.<br>'+
+    '<button class="small-btn primary" data-act="buff-new">＋ Criar buff</button></div>';
   for(const b of c.buffs){
-    h+='<label class="switch-row"><span>✨ '+esc(b.name)+'<span class="sub">'+esc(buffDesc(b))+'</span></span>'+
+    h+='<label class="switch-row'+(b.active?' on':'')+'"><span>'+esc(b.icon||'✨')+' <b>'+esc(b.name)+'</b>'+
+      '<span class="sub">'+esc(buffDesc(b))+'</span></span>'+
       '<input type="checkbox" data-act-change="buff-toggle" data-id="'+b.id+'"'+(b.active?' checked':'')+'></label>';
   }
   h+='<button class="big" data-act="combo-roll">🎲 ROLAR COMBO'+(cd.mp?' ('+mpCostText(c,cd.mp)+')':'')+'</button>'+
@@ -615,55 +628,64 @@ function viewSessao(c){
   h+='</section>';
 
   /* skills usáveis rápidas */
-  h+='<section class="card"><h2>Skills usáveis <button class="small-btn" data-act="ability-new">＋ Skill</button></h2>';
-  if(!c.abilities.length) h+='<div class="empty">Nenhuma skill ainda. Toca em ＋ Skill.</div>';
+  h+='<section class="card"><h2>✨ Skills usáveis <button class="small-btn primary" data-act="ability-new">＋ Skill</button></h2>';
+  if(!c.abilities.length) h+='<div class="empty"><span class="empty-icon">🪄</span>Nenhuma skill ainda.<br>'+
+    '<button class="small-btn primary" data-act="ability-new">＋ Criar primeira skill</button></div>';
   for(const a of c.abilities) h+=abilityCard(c,a,{});
   h+='</section>';
   h+=logCard(6);
   return h;
 }
 function logCard(n){
-  let h='<section class="card"><h2>Histórico</h2>';
-  if(!state.log.length) h+='<div class="empty">Nada rolado ainda.</div>';
-  else h+='<div class="log">'+state.log.slice(0,n).map(e=>'<div>'+esc(e.when)+' · '+esc(e.t)+'</div>').join('')+'</div>';
+  let h='<section class="card"><h2>🕘 Histórico</h2>';
+  if(!state.log.length) h+='<div class="empty"><span class="empty-icon">🎲</span>Nada rolado ainda.<br>Suas rolagens aparecem aqui.</div>';
+  else h+='<div class="log">'+state.log.slice(0,n).map(e=>'<div><span class="when">'+esc(e.when)+'</span><span>'+esc(e.t)+'</span></div>').join('')+'</div>';
   return h+'</section>';
 }
 
 /* ================= aba Ficha ================= */
 function viewFicha(c){
-  let h='<section class="card"><h2>Personagem <button class="small-btn" data-act="char-edit">✏️ Editar</button></h2>';
-  const info=[['Jogador',c.player],['Classe',c.classe?c.classe+' · nível '+c.level:''],
-    ['Raça',c.race],['Idade',c.age],['Gênero',c.gender],
-    ['HP',c.hp+'/'+c.hpMax],['MP',c.mp+'/'+c.mpMax],
-    ['ECO',ecoOf(c)],['Armadura',c.armor],['Iniciativa',c.initiative]];
-  h+=info.filter(([,v])=>v!==''&&v!=null).map(([k,v])=>
-    '<div class="per-row"><span>'+k+'</span><b>'+esc(v)+'</b></div>').join('');
-  h+='<label class="f">Cor de destaque</label><div class="chips">'+
-    ACCENTS.map(a=>'<button class="chip" style="background:'+a+';border-color:'+a+';color:#fff" data-act="accent" data-v="'+a+'">'+(c.accent===a?'✓':'&nbsp;')+'</button>').join('')+
+  let h='<section class="card"><h2>📋 Personagem <button class="small-btn" data-act="char-edit">✏️ Editar</button></h2>';
+  h+='<div class="hero">'+
+    (c.photo?'<img src="'+esc(c.photo)+'" alt="">':'<div class="avatar-fallback">'+esc(c.icon||'⚔️')+'</div>')+
+    '<div><h3>'+esc(c.name)+'<span class="level-badge">Nv. '+esc(c.level)+'</span></h3>'+
+    '<div class="sub">'+[esc(c.classe),esc(c.race),c.player?'jogador: '+esc(c.player):'']
+      .filter(Boolean).join(' · ')+'</div></div></div>';
+  const info=[['❤️ HP',c.hp+' / '+c.hpMax],['🔵 MP',c.mp+' / '+c.mpMax],
+    ['🌀 ECO',ecoOf(c)],['🛡️ Armadura',c.armor],
+    ['⚡ Iniciativa',c.initiative],['🎂 Idade',c.age],['⚧ Gênero',c.gender]];
+  h+='<div class="info-grid">'+info.filter(([,v])=>v!==''&&v!=null).map(([k,v])=>
+    '<div class="info-cell"><span class="k">'+k+'</span><span class="v">'+esc(v)+'</span></div>').join('')+'</div>';
+  h+='<div class="section-label">Cor de destaque</div><div class="swatch-row">'+
+    ACCENTS.map(a=>'<button class="swatch'+(c.accent===a?' on':'')+'" style="background:'+a+';color:'+a+'" data-act="accent" data-v="'+a+'" aria-label="Cor '+a+'">'+(c.accent===a?'<span style="color:#fff">✓</span>':'')+'</button>').join('')+
     '</div></section>';
 
-  h+='<section class="card"><h2>Atributos <span class="mini">toca nas bolinhas</span></h2>';
+  h+='<section class="card"><h2>💪 Atributos <span class="mini">toca nas bolinhas</span></h2>';
   for(const [k,n] of ATTRS){
-    h+='<div class="attr-row"><span><b>'+k+'</b> · '+n+'</span><span class="dots">'+
+    h+='<div class="attr-row"><span class="attr-name"><b>'+k+'</b>'+n+
+      '<span class="attr-val">'+c.attrs[k]+'</span></span><span class="dots">'+
       [1,2,3,4,5,6].map(i=>'<button class="'+(i<=c.attrs[k]?'f':'')+'" data-act="attr" data-k="'+k+'" data-v="'+i+'" aria-label="'+n+' '+i+'"></button>').join('')+
       '</span></div>';
   }
-  h+='<div class="note">Tocar na bolinha já preenchida mais alta diminui. Valor atual aparece no título ao segurar.</div></section>';
+  h+='<div class="note">Tocar na bolinha mais alta já preenchida diminui o atributo. A Inteligência define os pontos de perícia (19 + INT).</div></section>';
 
   const pp=periciaPoints(c);
-  h+='<section class="card"><h2>Perícias <span class="mini">fixas · ajusta só o bônus</span></h2>';
+  const ppPct=pp.total?Math.max(0,Math.min(100,100*pp.used/pp.total)):0;
+  h+='<section class="card"><h2>🎯 Perícias <span class="mini">fixas · ajusta só o bônus</span></h2>';
   h+='<div class="per-points'+(pp.remaining<0?' over':'')+'">Pontos: <b>'+pp.used+'/'+pp.total+'</b> · '+
     (pp.remaining<0
       ?'⚠️ <b>'+Math.abs(pp.remaining)+' acima do limite</b> — diminui alguma perícia ou sobe a INT pra regularizar'
       :'restam <b>'+pp.remaining+'</b>')+
+    '<div class="bar"><i style="width:'+ppPct+'%"></i></div>'+
     '<span class="per-points-sub">Total = 19 + INT ('+pp.int+') · máx. '+PERICIA_BONUS_MAX+' em cada · bônus de passiva não conta</span></div>';
   for(const p of c.pericias){
     const pb=passiveBonusFor(c,p);
     const canInc=canIncreasePericia(c,p), canDec=canDecreasePericia(p);
     const incWhy=p.bonus>=PERICIA_BONUS_MAX?'Limite de '+PERICIA_BONUS_MAX+' nesta perícia':'Sem pontos sobrando';
-    h+='<div class="per-row"><span class="per-name">'+esc(p.name)+' <span class="attr-tag">'+p.attr+
+    h+='<div class="per-row"><span class="per-name">'+esc(p.name)+
+      '<span class="attr-tag">'+p.attr+
       (pb&&pb.altAttr?' / '+pb.altAttr+' (passiva)':'')+
-      (pb?' · '+(pb.bonus>=0?'+':'')+pb.bonus+' passiva':'')+'</span></span>'+
+      (pb?' · '+(pb.bonus>=0?'+':'')+pb.bonus+' de passiva':'')+'</span></span>'+
       '<span class="per-bonus-ctl">'+
       '<button class="small-btn" data-act="pericia-bonus" data-id="'+p.id+'" data-d="-1"'+(canDec?'':' disabled')+' aria-label="Diminuir bônus de '+esc(p.name)+'">−</button>'+
       '<span class="bonus">'+(p.bonus>=0?'+':'')+p.bonus+'</span>'+
@@ -674,12 +696,16 @@ function viewFicha(c){
   if(lastResult.pericia) h+='<div class="result">'+lastResult.pericia+'</div>';
   h+='</section>';
 
-  h+='<section class="card"><h2>Inventário <button class="small-btn" data-act="item-new">＋ Item</button></h2>';
-  if(!c.items.length) h+='<div class="empty">Inventário vazio.</div>';
+  h+='<section class="card"><h2>🎒 Inventário <button class="small-btn primary" data-act="item-new">＋ Item</button></h2>';
+  if(!c.items.length) h+='<div class="empty"><span class="empty-icon">🎒</span>Inventário vazio.<br>'+
+    '<button class="small-btn primary" data-act="item-new">＋ Adicionar item</button></div>';
   for(const it of c.items){
-    h+='<div class="entry"><div class="head"><b class="name">'+esc(it.name)+'</b></div>';
-    if(it.formula) h+='<span class="tag dano">'+esc(it.formula)+'</span>';
+    h+='<div class="entry"><div class="head"><span class="icon-tile">'+esc(it.icon||'🎒')+'</span>'+
+      '<span class="grow"><b class="name">'+esc(it.name)+'</b><br>';
+    if(it.formula) h+='<span class="tag dano">🎲 '+esc(it.formula)+'</span>';
     if(it.mp) h+='<span class="tag custo">'+mpCostText(c,it.mp)+'</span>';
+    if(it.critAt&&it.critAt<20) h+='<span class="tag cd">💥 crítico '+it.critAt+'–20</span>';
+    h+='</span></div>';
     if(it.desc) h+='<p>'+esc(it.desc)+'</p>';
     h+='<div class="actions"><button class="small-btn primary" data-act="item-use" data-id="'+it.id+'">▶ Usar / rolar'+(it.mp?' ('+mpCostText(c,it.mp)+')':'')+'</button>'+
       '<button class="small-btn" data-act="item-edit" data-id="'+it.id+'">✏️ Editar</button>'+
@@ -689,18 +715,18 @@ function viewFicha(c){
   }
   h+='</section>';
 
-  h+='<section class="card"><h2>Backup</h2>'+
-    '<div class="note">Tudo salva sozinho neste navegador. Exporta o JSON pra guardar ou levar pra outro aparelho.</div>'+
+  h+='<section class="card"><h2>💾 Backup</h2>'+
+    '<div class="note">Tudo salva sozinho neste navegador (localStorage). Exporta o JSON pra guardar uma cópia ou levar pra outro aparelho — importar substitui os personagens atuais.</div>'+
     '<div class="btn-row"><button class="big ghost" data-act="export">⬇️ Exportar JSON</button>'+
     '<button class="big ghost" data-act="import">⬆️ Importar JSON</button></div>'+
     '<input type="file" id="importFile" accept="application/json,.json" hidden>'+
-    '<button class="big ghost" data-act="char-del" style="color:var(--bad)">Excluir este personagem</button></section>';
+    '<button class="big danger-ghost" data-act="char-del">🗑️ Excluir este personagem</button></section>';
   return h;
 }
 
 /* ================= aba Skills ================= */
 function viewSkills(c){
-  let h='<section class="card"><h2>Skills <button class="small-btn primary" data-act="ability-new">＋ Skill</button></h2>';
+  let h='<section class="card"><h2>✨ Skills <button class="small-btn primary" data-act="ability-new">＋ Skill</button></h2>';
   h+='<div class="chips">'+
     [['todas','Todas'],['magica','✨ Mágica'],['fisica','💪 Física'],['summon','🐾 Summon']]
       .map(([v,n])=>'<button class="chip'+(skillFilter.nature===v?' on':'')+'" data-act="filter-nature" data-v="'+v+'">'+n+'</button>').join('')+
@@ -713,31 +739,40 @@ function viewSkills(c){
     if(skillFilter.funcao!=='todas'&&!(a.functions||[]).includes(skillFilter.funcao)) return false;
     return true;
   });
-  if(!list.length) h+='<div class="empty">Nenhuma skill nesse filtro.</div>';
+  if(!list.length) h+='<div class="empty"><span class="empty-icon">🪄</span>'+
+    (c.abilities.length?'Nenhuma skill nesse filtro.':'Nenhuma skill ainda.')+'<br>'+
+    '<button class="small-btn primary" data-act="ability-new">＋ Criar skill</button></div>';
   for(const a of list) h+=abilityCard(c,a,{edit:true});
   h+='</section>';
 
-  h+='<section class="card"><h2>Passivas <button class="small-btn primary" data-act="passive-new">＋ Passiva</button></h2>';
-  if(!c.passives.length) h+='<div class="empty">Nenhuma passiva.</div>';
+  h+='<section class="card"><h2>🌿 Passivas <button class="small-btn primary" data-act="passive-new">＋ Passiva</button></h2>';
+  if(!c.passives.length) h+='<div class="empty"><span class="empty-icon">🌿</span>Nenhuma passiva.<br>'+
+    '<button class="small-btn primary" data-act="passive-new">＋ Criar passiva</button></div>';
   for(const p of c.passives){
-    h+='<div class="entry"><div class="head"><b class="name">'+esc(p.name)+'</b></div><span class="tag sup">Passiva</span>';
+    h+='<div class="entry"><div class="head"><span class="icon-tile">'+esc(p.icon||'🌿')+'</span>'+
+      '<span class="grow"><b class="name">'+esc(p.name)+'</b><br><span class="tag sup">Passiva</span>';
     if(p.regen) h+='<span class="tag heal">+'+p.regen.amount+' '+(p.regen.resource==='mp'?'MP':'HP')+'/rodada'+(p.regen.condition?' · '+esc(p.regen.condition):'')+'</span>';
     if(p.periciaBonus) h+='<span class="tag buff">+'+p.periciaBonus.bonus+' '+esc(p.periciaBonus.periciaName)+(p.periciaBonus.altAttr?' · usa '+p.periciaBonus.altAttr:'')+'</span>';
+    h+='</span></div>';
     if(p.desc) h+='<p>'+esc(p.desc)+'</p>';
-    if(p.regen) h+='<label class="switch-row" style="margin-top:10px"><span>Condição ativa agora'+
-      (p.regen.condition?' ('+esc(p.regen.condition)+')':'')+'</span>'+
+    if(p.regen) h+='<label class="switch-row'+(p.regen.active?' on':'')+'" style="margin-top:11px"><span>Condição ativa agora'+
+      (p.regen.condition?' <span class="sub">'+esc(p.regen.condition)+'</span>':'')+'</span>'+
       '<input type="checkbox" data-act-change="regen-toggle" data-id="'+p.id+'"'+(p.regen.active?' checked':'')+'></label>';
     h+='<div class="actions"><button class="small-btn" data-act="passive-edit" data-id="'+p.id+'">✏️ Editar</button>'+
       '<button class="small-btn danger" data-act="passive-del" data-id="'+p.id+'">Excluir</button></div></div>';
   }
   h+='</section>';
 
-  h+='<section class="card"><h2>Buffs reutilizáveis <button class="small-btn primary" data-act="buff-new">＋ Buff</button></h2>'+
+  h+='<section class="card"><h2>✨ Buffs reutilizáveis <button class="small-btn primary" data-act="buff-new">＋ Buff</button></h2>'+
     '<div class="note">Cadastra uma vez, liga/desliga no combo. Duração desconta ao passar turno. Skill de função Buff também pode gerar um efeito ao usar.</div>';
-  if(!c.buffs.length) h+='<div class="empty">Nenhum buff cadastrado.</div>';
+  if(!c.buffs.length) h+='<div class="empty" style="margin-top:12px"><span class="empty-icon">✨</span>Nenhum buff cadastrado.<br>'+
+    '<button class="small-btn primary" data-act="buff-new">＋ Criar buff</button></div>';
   for(const b of c.buffs){
-    h+='<div class="entry"><label class="switch-row" style="border:0;padding:0;margin:0"><span><b>✨ '+esc(b.name)+'</b>'+
-      '<span class="sub">'+esc(buffDesc(b))+'</span></span>'+
+    h+='<div class="entry"><div class="head"><span class="icon-tile">'+esc(b.icon||'✨')+'</span>'+
+      '<span class="grow"><b class="name">'+esc(b.name)+'</b><br>'+
+      '<span class="tag '+(b.active?'buff':'')+'">'+(b.active?'🟢 ligado':'⚪ desligado')+'</span>'+
+      '<span class="tag">'+esc(buffDesc(b))+'</span></span></div>'+
+      '<label class="switch-row'+(b.active?' on':'')+'" style="margin-top:11px"><span>Ligado no combo</span>'+
       '<input type="checkbox" data-act-change="buff-toggle" data-id="'+b.id+'"'+(b.active?' checked':'')+'></label>'+
       '<div class="actions"><button class="small-btn" data-act="buff-edit" data-id="'+b.id+'">✏️ Editar</button>'+
       '<button class="small-btn danger" data-act="buff-del" data-id="'+b.id+'">Excluir</button></div></div>';
@@ -749,14 +784,17 @@ function viewSkills(c){
 /* ================= aba Dados ================= */
 function viewDados(c){
   let h='<section class="card"><h2>🎲 Rolador universal</h2>'+
-    '<label class="f">Fórmula (ex.: 4d20, 2d4+5, 1d8+1d4, +5)</label>'+
-    '<div style="display:flex;gap:8px"><input type="text" id="freeFormula" value="'+esc(lastResult.freeFormula||'1d20+5')+'" style="flex:1" inputmode="text">'+
-    '<button class="small-btn primary" data-act="free-roll" style="padding:0 20px">Rolar</button></div>'+
+    '<div class="section-label">Toque num dado</div><div class="dice-row">'+
+    [4,6,8,10,12,20,100].map(n=>'<button class="dice-btn" data-act="free-chip" data-v="1d'+n+'"><small>🎲</small>d'+n+'</button>').join('')+
+    '</div>'+
+    '<div class="section-label">Ou monte a fórmula</div>'+
+    '<div class="formula-row"><input type="text" id="freeFormula" value="'+esc(lastResult.freeFormula||'1d20+5')+'" inputmode="text" aria-label="Fórmula de dados">'+
+    '<button class="small-btn primary" data-act="free-roll">Rolar</button></div>'+
     '<div class="chips" style="margin-top:12px">'+
-    ['1d20','1d20+5','2d4','2d4+5','4d20','2d6+2','1d8','1d100']
+    ['1d20','1d20+5','2d4','2d4+5','4d20','2d6+2','1d8+1d4','1d100']
       .map(f=>'<button class="chip" data-act="free-chip" data-v="'+f+'">'+f+'</button>').join('')+'</div>';
   if(lastResult.free) h+='<div class="result">'+lastResult.free+'</div>';
-  h+='<div class="note">Crítico/falha destacados quando é 1d20: 20 = crítico, 1 = falha completa.</div></section>';
+  h+='<div class="note">Aceita <b>4d20</b>, <b>2d4+5</b>, <b>1d8+1d4</b>, <b>+5</b> fixo... Em 1d20, 20 natural é crítico e 1 natural é falha completa.</div></section>';
   h+=logCard(30);
   return h;
 }
@@ -838,6 +876,14 @@ function passTurn(c){
   for(const a of c.abilities){
     if(a.cooldownLeft>0){a.cooldownLeft--;
       notes.push(a.name+' cooldown −1'+(a.cooldownLeft===0?' (pronta!)':' ('+a.cooldownLeft+')'))}
+    if(a.kind==='summon'&&a.summon&&a.summon.duration>0&&a.summon.inField.length){
+      const icon=a.summon.icon||a.icon||'🐺', mName=a.summon.minionName||a.name;
+      a.summon.inField.forEach(m=>{if(m.roundsLeft!=null)m.roundsLeft--});
+      const gone=a.summon.inField.filter(m=>m.roundsLeft!=null&&m.roundsLeft<=0).length;
+      a.summon.inField=a.summon.inField.filter(m=>m.roundsLeft==null||m.roundsLeft>0);
+      if(gone) notes.push(icon+' '+gone+' '+mName+' sumiu (fim da duração)');
+      else if(a.summon.inField.length) notes.push(icon+' '+mName+' −1 rodada de duração');
+    }
   }
   for(const b of c.buffs){
     if(b.active&&b.duration>0){
@@ -869,85 +915,148 @@ function rollFree(c,formula){
     if(nat===20) extra='<br><span class="crit">💥 20 NATURAL — crítico!</span>';
     if(nat===1) extra='<br><span class="fail">💀 1 NATURAL — falha completa!</span>';
   }
-  lastResult.free='🎲 <b>'+esc(f)+'</b> '+esc(formulaText(r))+' = <span class="tot">'+r.total+'</span>'+extra;
+  lastResult.free='<b class="result-title">🎲 '+esc(f)+'</b>'+esc(formulaText(r))+' = <span class="tot">'+r.total+'</span>'+extra;
   log(c.name+' · rolador livre '+f+' = '+r.total);
   render();
 }
 
-/* ================= modal / formulários ================= */
-/* campo: {k,label,type:text|number|select|textarea|checks|color,options:[[v,n]],value,placeholder} */
-function openForm(title,fields,onSave,onDelete){
+/* ================= modal / formulários =================
+   Todos os editores seguem a linguagem do editor de magia: seções claras,
+   chips tocáveis, ícone escolhível, prévia ao vivo e ações fixas embaixo. */
+let modalOnClose=null;
+function closeForm(){
+  document.getElementById('modalWrap').hidden=true;
+  const f=modalOnClose; modalOnClose=null;
+  if(f)f();
+}
+function modalShell(title,bodyHtml,opts){
+  opts=opts||{};
   document.getElementById('modalTitle').textContent=title;
   const form=document.getElementById('modalForm');
-  form.innerHTML=fields.map(f=>{
-    if(f.type==='checks'){
-      return '<label class="f">'+esc(f.label)+'</label><div class="checks">'+
-        f.options.map(([v,n])=>'<label><input type="checkbox" name="'+f.k+'" value="'+esc(v)+'"'+
-          ((f.value||[]).includes(v)?' checked':'')+'>'+esc(n)+'</label>').join('')+'</div>';
-    }
-    if(f.type==='select'){
-      return '<label class="f">'+esc(f.label)+'</label><select name="'+f.k+'">'+
-        f.options.map(([v,n])=>'<option value="'+esc(v)+'"'+(String(f.value)===String(v)?' selected':'')+'>'+esc(n)+'</option>').join('')+'</select>';
-    }
-    if(f.type==='textarea')
-      return '<label class="f">'+esc(f.label)+'</label><textarea name="'+f.k+'" placeholder="'+esc(f.placeholder||'')+'">'+esc(f.value||'')+'</textarea>';
-    if(f.type==='color')
-      return '<label class="f">'+esc(f.label)+'</label><input type="color" name="'+f.k+'" value="'+esc(f.value||'#8b5cf6')+'">';
-    return '<label class="f">'+esc(f.label)+'</label><input type="'+(f.type||'text')+'" name="'+f.k+
-      '" value="'+esc(f.value==null?'':f.value)+'" placeholder="'+esc(f.placeholder||'')+'"'+
-      (f.type==='number'?' inputmode="numeric"':'')+'>';
-  }).join('')+
-  '<div class="modal-actions"><button type="button" class="big ghost" id="modalCancel">Cancelar</button>'+
-  (onDelete?'<button type="button" class="big ghost" id="modalDelete" style="color:var(--bad)">Excluir</button>':'')+
-  '<button type="submit" class="big">Salvar</button></div>';
+  form.innerHTML=bodyHtml+
+    '<div class="modal-actions sticky-actions">'+
+    '<button type="button" class="big ghost" id="modalCancel">'+esc(opts.cancelLabel||'Cancelar')+'</button>'+
+    (opts.onDelete?'<button type="button" class="big danger-ghost" id="modalDelete">Excluir</button>':'')+
+    '<button type="submit" class="big'+(opts.danger?' danger-ghost':'')+'">'+esc(opts.saveLabel||'Salvar')+'</button></div>';
   document.getElementById('modalWrap').hidden=false;
   document.getElementById('modalCancel').onclick=closeForm;
-  if(onDelete) document.getElementById('modalDelete').onclick=()=>{closeForm();onDelete()};
-  form.onsubmit=e=>{
-    e.preventDefault();
-    const data={};
-    for(const f of fields){
-      if(f.type==='checks') data[f.k]=Array.from(form.querySelectorAll('input[name="'+f.k+'"]:checked')).map(i=>i.value);
-      else{
-        const el=form.elements[f.k];
-        data[f.k]=f.type==='number'?(el.value===''?0:+el.value):el.value.trim();
-      }
-    }
-    closeForm(); onSave(data);
-  };
-  const first=form.querySelector('input,select,textarea');
-  if(first) setTimeout(()=>first.focus(),60);
+  const del=document.getElementById('modalDelete');
+  if(del)del.onclick=()=>{closeForm();opts.onDelete()};
+  return form;
 }
-function closeForm(){document.getElementById('modalWrap').hidden=true}
+function confirmModal(title,msg,confirmLabel,onYes,onCancel){
+  const form=modalShell(title,'<div class="confirm-msg">'+esc(msg)+'</div>',
+    {saveLabel:confirmLabel||'Confirmar',danger:true});
+  form.oninput=null; form.onclick=null;
+  if(onCancel)document.getElementById('modalCancel').onclick=()=>{closeForm();onCancel()};
+  form.onsubmit=e=>{e.preventDefault();closeForm();onYes()};
+}
+function fieldVal(form,name){
+  const el=form.elements[name];
+  return el?el.value:undefined;
+}
+function fieldNum(form,name,fb){
+  const v=fieldVal(form,name);
+  return v===undefined||v===''?fb:+v;
+}
+
+function charPreviewHtml(d){
+  const icon=(d.iconCustom&&d.iconCustom.trim())||d.icon||'⚔️';
+  return '<div class="entry preview-entry"><div class="hero" style="margin:0">'+
+    (d.photo?'<img src="'+esc(d.photo)+'" alt="">':'<div class="avatar-fallback">'+esc(icon)+'</div>')+
+    '<div><h3>'+esc(d.name||'Novo personagem')+'<span class="level-badge">Nv. '+esc(d.level||1)+'</span></h3>'+
+    '<div class="sub">'+[esc(d.classe),esc(d.race),d.player?'jogador: '+esc(d.player):'']
+      .filter(Boolean).join(' · ')+'</div>'+
+    '<div style="margin-top:7px"><span class="tag dano">❤️ '+esc(d.hp)+'/'+esc(d.hpMax)+'</span>'+
+    '<span class="tag sup">🔵 '+esc(d.mp)+'/'+esc(d.mpMax)+'</span>'+
+    '<span class="tag custo">🌀 ECO '+esc(ecoOf(d))+'</span></div></div></div></div>';
+}
+function editChar(c,isNew){
+  const d=Object.assign({},c,{iconCustom:''});
+  const savedAccent=c.accent||'#8b5cf6';
+  function read(form){
+    const v=n=>fieldVal(form,n);
+    if(v('name')!==undefined)d.name=v('name').trim();
+    if(v('iconCustom')!==undefined)d.iconCustom=v('iconCustom');
+    if(v('player')!==undefined)d.player=v('player').trim();
+    if(v('classe')!==undefined)d.classe=v('classe').trim();
+    if(v('level')!==undefined)d.level=Math.max(1,fieldNum(form,'level',1));
+    if(v('race')!==undefined)d.race=v('race').trim();
+    if(v('age')!==undefined)d.age=v('age').trim();
+    if(v('gender')!==undefined)d.gender=v('gender').trim();
+    if(v('photo')!==undefined)d.photo=v('photo').trim();
+    for(const k of ['hp','hpMax','mp','mpMax','armor','initiative'])
+      if(v(k)!==undefined)d[k]=fieldNum(form,k,0);
+    if(v('eco')!==undefined)d.eco=Math.max(0,fieldNum(form,'eco',0));
+    if(v('accentColor')!==undefined&&v('accentColor'))d.accent=v('accentColor');
+  }
+  function body(){
+    return '<div id="chPreview">'+charPreviewHtml(d)+'</div>'+
+    '<section class="form-section"><h3>🪪 Identidade</h3>'+
+      '<label class="f">Nome</label><input type="text" name="name" value="'+esc(d.name)+'" placeholder="Nome do personagem">'+
+      '<label class="f">Ícone (quando não tem foto)</label>'+iconGridHtml(CHAR_ICONS,d.icon,'pick-charicon')+
+      '<input type="text" name="iconCustom" value="'+esc(d.iconCustom||'')+'" placeholder="…ou digita outro emoji aqui" maxlength="8">'+
+      '<div class="grid2"><div><label class="f">Jogador</label><input type="text" name="player" value="'+esc(d.player||'')+'"></div>'+
+      '<div><label class="f">Classe</label><input type="text" name="classe" value="'+esc(d.classe||'')+'" placeholder="Ilusionista, Invocador..."></div>'+
+      '<div><label class="f">Nível</label><input type="number" name="level" min="1" value="'+esc(d.level)+'" inputmode="numeric"></div>'+
+      '<div><label class="f">Raça</label><input type="text" name="race" value="'+esc(d.race||'')+'"></div>'+
+      '<div><label class="f">Idade</label><input type="text" name="age" value="'+esc(d.age||'')+'"></div>'+
+      '<div><label class="f">Gênero</label><input type="text" name="gender" value="'+esc(d.gender||'')+'"></div></div></section>'+
+    '<section class="form-section"><h3>⚔️ Combate</h3>'+
+      '<div class="grid2"><div><label class="f">❤️ HP atual</label><input type="number" name="hp" value="'+esc(d.hp)+'" inputmode="numeric"></div>'+
+      '<div><label class="f">❤️ HP máximo</label><input type="number" name="hpMax" value="'+esc(d.hpMax)+'" inputmode="numeric"></div>'+
+      '<div><label class="f">🔵 MP atual</label><input type="number" name="mp" value="'+esc(d.mp)+'" inputmode="numeric"></div>'+
+      '<div><label class="f">🔵 MP máximo</label><input type="number" name="mpMax" value="'+esc(d.mpMax)+'" inputmode="numeric"></div>'+
+      '<div><label class="f">🌀 ECO (reduz o custo de MP de tudo)</label><input type="number" name="eco" min="0" value="'+esc(ecoOf(d))+'" inputmode="numeric"></div>'+
+      '<div><label class="f">🛡️ Armadura</label><input type="number" name="armor" value="'+esc(d.armor)+'" inputmode="numeric"></div>'+
+      '<div><label class="f">⚡ Iniciativa</label><input type="number" name="initiative" value="'+esc(d.initiative)+'" inputmode="numeric"></div></div></section>'+
+    '<section class="form-section"><h3>🎨 Aparência</h3>'+
+      '<label class="f">Foto (URL da imagem, opcional)</label>'+
+      '<input type="url" name="photo" value="'+esc(d.photo||'')+'" placeholder="https://...">'+
+      '<div class="note">Foto por URL: upload estouraria o armazenamento do navegador.</div>'+
+      '<label class="f">Cor de destaque</label><div class="swatch-row">'+
+      ACCENTS.map(a=>'<button type="button" class="swatch'+(d.accent===a?' on':'')+'" style="background:'+a+';color:'+a+'" data-pick-accent="'+a+'" aria-label="Cor '+a+'">'+(d.accent===a?'<span style="color:#fff">✓</span>':'')+'</button>').join('')+
+      '</div><label class="f">…ou cor personalizada</label>'+
+      '<input type="color" name="accentColor" value="'+esc(/^#[0-9a-f]{6}$/i.test(d.accent||'')?d.accent:'#8b5cf6')+'"></section>';
+  }
+  function paint(){
+    const form=modalShell(isNew?'Novo personagem':'Editar personagem',body());
+    form.oninput=()=>{
+      read(form);
+      document.documentElement.style.setProperty('--accent',d.accent||savedAccent);
+      const pv=document.getElementById('chPreview');
+      if(pv)pv.innerHTML=charPreviewHtml(d);
+    };
+    form.onclick=e=>{
+      const btn=e.target.closest('button'); if(!btn)return;
+      read(form);
+      if(btn.dataset.pickCharicon){d.icon=btn.dataset.pickCharicon;d.iconCustom='';paint()}
+      else if(btn.dataset.pickAccent){
+        d.accent=btn.dataset.pickAccent;
+        document.documentElement.style.setProperty('--accent',d.accent);
+        paint();
+      }
+    };
+    form.onsubmit=e=>{
+      e.preventDefault(); read(form);
+      const iconCustom=d.iconCustom; delete d.iconCustom;
+      if(iconCustom&&iconCustom.trim())d.icon=iconCustom.trim();
+      Object.assign(c,d);
+      c.eco=ecoOf(c);
+      if(!c.name)c.name='Sem nome';
+      modalOnClose=null;
+      if(isNew){state.chars.push(c);state.activeId=c.id;comboDraft=null;lastResult={}}
+      closeForm(); render(); toast(isNew?'Personagem criado!':'Personagem salvo.');
+    };
+  }
+  modalOnClose=()=>document.documentElement.style.setProperty('--accent',savedAccent);
+  paint();
+  const first=document.querySelector('#modalForm input[name="name"]');
+  if(first)setTimeout(()=>first.focus(),60);
+}
 const attrOptions=()=>ATTRS.map(([k,n])=>[k,k+' · '+n]);
 const periciaOptions=c=>[['','Nenhuma']].concat(c.pericias.map(p=>[p.id,p.name+' +'+p.bonus+' ('+p.attr+')']));
 
-function editChar(c,isNew){
-  openForm(isNew?'Novo personagem':'Editar personagem',[
-    {k:'name',label:'Nome',value:c.name},
-    {k:'player',label:'Jogador',value:c.player},
-    {k:'classe',label:'Classe',value:c.classe},
-    {k:'level',label:'Nível',type:'number',value:c.level},
-    {k:'race',label:'Raça',value:c.race},
-    {k:'age',label:'Idade',value:c.age},
-    {k:'gender',label:'Gênero',value:c.gender},
-    {k:'photo',label:'Foto (URL da imagem, opcional)',value:c.photo,placeholder:'https://...'},
-    {k:'hp',label:'HP atual',type:'number',value:c.hp},
-    {k:'hpMax',label:'HP máximo',type:'number',value:c.hpMax},
-    {k:'mp',label:'MP atual',type:'number',value:c.mp},
-    {k:'mpMax',label:'MP máximo',type:'number',value:c.mpMax},
-    {k:'eco',label:'ECO (reduz o custo de MP de tudo)',type:'number',value:ecoOf(c)},
-    {k:'armor',label:'Armadura',type:'number',value:c.armor},
-    {k:'initiative',label:'Iniciativa',type:'number',value:c.initiative},
-    {k:'accent',label:'Cor de destaque',type:'color',value:c.accent}
-  ],data=>{
-    Object.assign(c,data);
-    c.eco=ecoOf(c);
-    if(!c.name) c.name='Sem nome';
-    if(isNew){state.chars.push(c);state.activeId=c.id;comboDraft=null;lastResult={}}
-    render(); toast(isNew?'Personagem criado!':'Personagem salvo.');
-  });
-}
 /* ================= editor de skill/magia (construtor dinâmico) ================= */
 function abilityDraft(a){
   const base=a?JSON.parse(JSON.stringify(a)):{id:uid(),name:'',icon:'✨',kind:'skill',
@@ -988,7 +1097,7 @@ function abilityPreviewHtml(c,d){
   if(t.range) meta.push('alcance '+t.range);
   if(t.duration) meta.push('duração '+t.duration);
   if(t.cooldown) meta.push('cooldown '+t.cooldown);
-  if(meta.length) h+='<p>'+esc(meta.join(' · '))+'</p>';
+  if(meta.length) h+='<p class="meta">'+esc(meta.join(' · '))+'</p>';
   if(t.desc) h+='<p>'+esc(t.desc)+'</p>';
   return h+'</div>';
 }
@@ -1147,21 +1256,15 @@ function readAbilityDraft(form,d){
 function editAbility(c,a){
   const isNew=!a;
   const d=abilityDraft(a);
-  document.getElementById('modalTitle').textContent=isNew?'Nova magia / skill':'Editar magia / skill';
   const form=document.getElementById('modalForm');
   function paint(){
-    form.innerHTML=abilityEditorHtml(c,d)+
-      '<div class="modal-actions sticky-actions">'+
-      '<button type="button" class="big ghost" id="modalCancel">Cancelar</button>'+
-      (isNew?'':'<button type="button" class="big ghost" id="modalDelete" style="color:var(--bad)">Excluir</button>')+
-      '<button type="submit" class="big">Salvar</button></div>';
-    document.getElementById('modalCancel').onclick=closeForm;
-    const del=document.getElementById('modalDelete');
-    if(del)del.onclick=()=>{if(confirm('Excluir a skill '+d.name+'?')){
-      c.abilities=c.abilities.filter(x=>x.id!==d.id);closeForm();render();}};
+    modalShell(isNew?'Nova magia / skill':'Editar magia / skill',abilityEditorHtml(c,d),
+      isNew?{}:{onDelete:()=>confirmModal('Excluir skill',
+        'Excluir a skill '+d.name+' de vez?','Excluir',()=>{
+          c.abilities=c.abilities.filter(x=>x.id!==d.id);render();},
+        ()=>editAbility(c,a))});
   }
   paint();
-  document.getElementById('modalWrap').hidden=false;
   form.oninput=()=>{
     readAbilityDraft(form,d);
     const pv=document.getElementById('abPreview');
@@ -1240,68 +1343,242 @@ function editAbility(c,a){
 }
 function editPassive(c,p){
   const isNew=!p;
-  if(isNew)p={id:uid(),name:'',desc:'',regen:null,periciaBonus:null};
-  const rg=p.regen||{resource:'mp',amount:0,condition:'',active:true};
-  const pb=p.periciaBonus||{periciaName:'',bonus:0,altAttr:''};
-  openForm(isNew?'Nova passiva':'Editar passiva',[
-    {k:'name',label:'Nome',value:p.name},
-    {k:'desc',label:'Descrição',type:'textarea',value:p.desc},
-    {k:'regenAmount',label:'Regeneração por rodada (0 = não regenera)',type:'number',value:rg.amount},
-    {k:'regenResource',label:'Regenera',type:'select',value:rg.resource,options:[['mp','🔵 MP'],['hp','❤️ HP']]},
-    {k:'regenCondition',label:'Condição da regeneração',value:rg.condition,placeholder:'Ex.: na floresta'},
-    {k:'pbPericia',label:'Bônus em perícia',type:'select',value:pb.periciaName,
-     options:[['','Nenhuma']].concat(FIXED_PERICIAS.map(([n,a])=>[n,n+' ('+a+')']))},
-    {k:'pbBonus',label:'Bônus em perícia: valor',type:'number',value:pb.bonus},
-    {k:'pbAltAttr',label:'Pode usar atributo alternativo',type:'select',value:pb.altAttr,
-     options:[['','Não']].concat(attrOptions())}
-  ],data=>{
-    if(!data.name){toast('Dá um nome pra passiva.');return}
-    p.name=data.name; p.desc=data.desc;
-    p.regen=data.regenAmount>0?{resource:data.regenResource,amount:data.regenAmount,
-      condition:data.regenCondition,active:rg.active!==false}:null;
-    p.periciaBonus=data.pbPericia?{periciaName:data.pbPericia,bonus:data.pbBonus,
-      altAttr:data.pbAltAttr||null}:null;
-    if(isNew)c.passives.push(p);
-    render(); toast('Passiva salva!');
-  },isNew?null:()=>{c.passives=c.passives.filter(x=>x.id!==p.id);render()});
+  const orig=p;
+  const d=p?JSON.parse(JSON.stringify(p))
+    :{id:uid(),name:'',icon:'🌿',desc:'',regen:null,periciaBonus:null};
+  if(!d.icon)d.icon='🌿';
+  d.iconCustom='';
+  if(!d.regen)d.regen={resource:'mp',amount:0,condition:'',active:true};
+  if(!d.periciaBonus)d.periciaBonus={periciaName:'',bonus:0,altAttr:''};
+  const form=document.getElementById('modalForm');
+  function preview(){
+    const icon=(d.iconCustom&&d.iconCustom.trim())||d.icon;
+    let tags='<span class="tag sup">Passiva</span>';
+    if(d.regen.amount>0)tags+='<span class="tag heal">+'+d.regen.amount+' '+(d.regen.resource==='mp'?'MP':'HP')+'/rodada'+(d.regen.condition?' · '+esc(d.regen.condition):'')+'</span>';
+    if(d.periciaBonus.periciaName)tags+='<span class="tag buff">+'+d.periciaBonus.bonus+' '+esc(d.periciaBonus.periciaName)+(d.periciaBonus.altAttr?' · usa '+d.periciaBonus.altAttr:'')+'</span>';
+    return '<div class="entry preview-entry"><div class="head"><span class="icon-tile">'+esc(icon)+'</span>'+
+      '<span class="grow"><b class="name">'+esc(d.name||'Nova passiva')+'</b><br>'+tags+'</span></div>'+
+      (d.desc?'<p>'+esc(d.desc)+'</p>':'')+'</div>';
+  }
+  function read(){
+    const v=n=>fieldVal(form,n);
+    if(v('name')!==undefined)d.name=v('name').trim();
+    if(v('iconCustom')!==undefined)d.iconCustom=v('iconCustom');
+    if(v('desc')!==undefined)d.desc=v('desc').trim();
+    if(v('regenAmount')!==undefined)d.regen.amount=Math.max(0,fieldNum(form,'regenAmount',0));
+    if(v('regenCondition')!==undefined)d.regen.condition=v('regenCondition').trim();
+    if(v('pbPericia')!==undefined)d.periciaBonus.periciaName=v('pbPericia');
+    if(v('pbBonus')!==undefined)d.periciaBonus.bonus=fieldNum(form,'pbBonus',0);
+  }
+  function body(){
+    return '<div id="pvPreview">'+preview()+'</div>'+
+    '<section class="form-section"><h3>🪪 Identidade</h3>'+
+      '<label class="f">Nome</label><input type="text" name="name" value="'+esc(d.name)+'" placeholder="Ex.: Amigo da Floresta">'+
+      '<label class="f">Ícone</label>'+iconGridHtml(PASSIVE_ICONS,d.icon,'pick-icon')+
+      '<input type="text" name="iconCustom" value="'+esc(d.iconCustom||'')+'" placeholder="…ou digita outro emoji aqui" maxlength="8">'+
+      '<label class="f">Descrição</label><textarea name="desc" placeholder="O que a passiva faz...">'+esc(d.desc||'')+'</textarea></section>'+
+    '<section class="form-section"><h3>🌿 Regeneração por rodada</h3>'+
+      '<div class="note">Aplicada ao passar turno, se a condição estiver ligada na sessão. 0 = não regenera.</div>'+
+      '<div class="grid2"><div><label class="f">Quantidade</label>'+
+      '<input type="number" name="regenAmount" min="0" value="'+esc(d.regen.amount)+'" inputmode="numeric"></div>'+
+      '<div><label class="f">Recupera</label><div class="chips pick-chips">'+
+      [['mp','🔵 MP'],['hp','❤️ HP']].map(([v,n])=>'<button type="button" class="chip'+(d.regen.resource===v?' on':'')+'" data-pick-resource="'+v+'">'+n+'</button>').join('')+
+      '</div></div></div>'+
+      '<label class="f">Condição</label><input type="text" name="regenCondition" value="'+esc(d.regen.condition||'')+'" placeholder="Ex.: na floresta"></section>'+
+    '<section class="form-section"><h3>🎯 Bônus em perícia</h3>'+
+      '<div class="note">Fora da conta de pontos (19 + INT) e do limite de 5.</div>'+
+      '<div class="grid2"><div><label class="f">Perícia</label><select name="pbPericia">'+
+      [['','Nenhuma']].concat(FIXED_PERICIAS.map(([n,a])=>[n,n+' ('+a+')']))
+        .map(([v,n])=>'<option value="'+esc(v)+'"'+(d.periciaBonus.periciaName===v?' selected':'')+'>'+esc(n)+'</option>').join('')+
+      '</select></div>'+
+      '<div><label class="f">Valor do bônus</label><input type="number" name="pbBonus" value="'+esc(d.periciaBonus.bonus)+'" inputmode="numeric"></div></div>'+
+      '<label class="f">Pode usar atributo alternativo</label><div class="chips pick-chips">'+
+      [['','Não']].concat(ATTRS.map(([k])=>[k,k]))
+        .map(([v,n])=>'<button type="button" class="chip'+((d.periciaBonus.altAttr||'')===v?' on':'')+'" data-pick-altattr="'+v+'">'+n+'</button>').join('')+
+      '</div></section>';
+  }
+  function paint(){
+    modalShell(isNew?'Nova passiva':'Editar passiva',body(),
+      isNew?{}:{onDelete:()=>confirmModal('Excluir passiva',
+        'Excluir a passiva '+d.name+' de vez?','Excluir',()=>{
+          c.passives=c.passives.filter(x=>x.id!==d.id);render();},
+        ()=>editPassive(c,orig))});
+  }
+  paint();
+  form.oninput=()=>{read();const pv=document.getElementById('pvPreview');if(pv)pv.innerHTML=preview()};
+  form.onclick=e=>{
+    const btn=e.target.closest('button'); if(!btn)return;
+    read();
+    if(btn.dataset.pickIcon){d.icon=btn.dataset.pickIcon;d.iconCustom='';paint()}
+    else if(btn.dataset.pickResource){d.regen.resource=btn.dataset.pickResource;paint()}
+    else if(btn.dataset.pickAltattr!==undefined){d.periciaBonus.altAttr=btn.dataset.pickAltattr;paint()}
+  };
+  form.onsubmit=e=>{
+    e.preventDefault(); read();
+    if(!d.name){toast('Dá um nome pra passiva.');return}
+    const saved={id:d.id,name:d.name,
+      icon:(d.iconCustom&&d.iconCustom.trim())||d.icon,desc:d.desc,
+      regen:d.regen.amount>0?{resource:d.regen.resource,amount:d.regen.amount,
+        condition:d.regen.condition,active:d.regen.active!==false}:null,
+      periciaBonus:d.periciaBonus.periciaName?{periciaName:d.periciaBonus.periciaName,
+        bonus:d.periciaBonus.bonus,altAttr:d.periciaBonus.altAttr||null}:null};
+    if(isNew)c.passives.push(saved);
+    else{const i=c.passives.findIndex(x=>x.id===saved.id);
+      if(i>=0)c.passives[i]=saved; else c.passives.push(saved);}
+    closeForm();render();toast('Passiva salva!');
+  };
+  const first=form.querySelector('input[name="name"]');
+  if(first)setTimeout(()=>first.focus(),60);
 }
 function editBuff(c,b){
   const isNew=!b;
-  if(isNew)b={id:uid(),name:'',hitFlat:0,hitDice:'',dmgFlat:0,dmgDice:'',duration:0,durationLeft:0,active:true};
-  openForm(isNew?'Novo buff':'Editar buff',[
-    {k:'name',label:'Nome',value:b.name,placeholder:'Ex.: Bênção'},
-    {k:'hitFlat',label:'Bônus fixo no acerto',type:'number',value:b.hitFlat},
-    {k:'hitDice',label:'Dado extra no acerto',value:b.hitDice,placeholder:'1d4'},
-    {k:'dmgFlat',label:'Bônus fixo no dano',type:'number',value:b.dmgFlat},
-    {k:'dmgDice',label:'Dado extra no dano',value:b.dmgDice,placeholder:'1d4'},
-    {k:'duration',label:'Duração (rodadas, 0 = sem duração)',type:'number',value:b.duration}
-  ],data=>{
-    if(!data.name){toast('Dá um nome pro buff.');return}
-    Object.assign(b,data);
-    if(b.duration>0&&(!b.durationLeft||b.durationLeft>b.duration))b.durationLeft=b.duration;
-    if(isNew)c.buffs.push(b);
-    render(); toast('Buff salvo!');
-  },isNew?null:()=>{c.buffs=c.buffs.filter(x=>x.id!==b.id);render()});
+  const orig=b;
+  const d=b?Object.assign({},b)
+    :{id:uid(),name:'',icon:'✨',hitFlat:0,hitDice:'',dmgFlat:0,dmgDice:'',duration:0,durationLeft:0,active:true};
+  if(!d.icon)d.icon='✨';
+  d.iconCustom='';
+  const form=document.getElementById('modalForm');
+  function preview(){
+    const icon=(d.iconCustom&&d.iconCustom.trim())||d.icon;
+    return '<div class="entry preview-entry"><div class="head"><span class="icon-tile">'+esc(icon)+'</span>'+
+      '<span class="grow"><b class="name">'+esc(d.name||'Novo buff')+'</b><br>'+
+      '<span class="tag buff">'+esc(buffDesc(d))+'</span></span></div></div>';
+  }
+  function read(){
+    const v=n=>fieldVal(form,n);
+    if(v('name')!==undefined)d.name=v('name').trim();
+    if(v('iconCustom')!==undefined)d.iconCustom=v('iconCustom');
+    for(const k of ['hitFlat','dmgFlat','duration'])
+      if(v(k)!==undefined)d[k]=fieldNum(form,k,0);
+    if(v('hitDice')!==undefined)d.hitDice=v('hitDice').trim();
+    if(v('dmgDice')!==undefined)d.dmgDice=v('dmgDice').trim();
+  }
+  function body(){
+    return '<div id="bfPreview">'+preview()+'</div>'+
+    '<section class="form-section"><h3>🪪 Identidade</h3>'+
+      '<label class="f">Nome</label><input type="text" name="name" value="'+esc(d.name)+'" placeholder="Ex.: Bênção">'+
+      '<label class="f">Ícone</label>'+iconGridHtml(BUFF_ICONS,d.icon,'pick-icon')+
+      '<input type="text" name="iconCustom" value="'+esc(d.iconCustom||'')+'" placeholder="…ou digita outro emoji aqui" maxlength="8"></section>'+
+    '<section class="form-section"><h3>🎯 Efeito no combo</h3>'+
+      '<div class="grid2"><div><label class="f">Bônus fixo no acerto</label><input type="number" name="hitFlat" value="'+esc(d.hitFlat)+'" inputmode="numeric"></div>'+
+      '<div><label class="f">Dado extra no acerto</label><input type="text" name="hitDice" value="'+esc(d.hitDice||'')+'" placeholder="1d4"></div>'+
+      '<div><label class="f">Bônus fixo no dano</label><input type="number" name="dmgFlat" value="'+esc(d.dmgFlat)+'" inputmode="numeric"></div>'+
+      '<div><label class="f">Dado extra no dano</label><input type="text" name="dmgDice" value="'+esc(d.dmgDice||'')+'" placeholder="1d4"></div></div>'+
+      '<div class="note">No crítico, o dano extra também duplica (dados e bônus).</div></section>'+
+    '<section class="form-section"><h3>⏳ Duração</h3>'+
+      '<label class="f">Rodadas (0 = sem duração)</label>'+
+      '<input type="number" name="duration" min="0" value="'+esc(d.duration)+'" inputmode="numeric">'+
+      '<div class="note">Desconta ao passar turno e desliga sozinho quando acaba.</div></section>';
+  }
+  function paint(){
+    modalShell(isNew?'Novo buff':'Editar buff',body(),
+      isNew?{}:{onDelete:()=>confirmModal('Excluir buff',
+        'Excluir o buff '+d.name+' de vez?','Excluir',()=>{
+          c.buffs=c.buffs.filter(x=>x.id!==d.id);render();},
+        ()=>editBuff(c,orig))});
+  }
+  paint();
+  form.oninput=()=>{read();const pv=document.getElementById('bfPreview');if(pv)pv.innerHTML=preview()};
+  form.onclick=e=>{
+    const btn=e.target.closest('button'); if(!btn)return;
+    read();
+    if(btn.dataset.pickIcon){d.icon=btn.dataset.pickIcon;d.iconCustom='';paint()}
+  };
+  form.onsubmit=e=>{
+    e.preventDefault(); read();
+    if(!d.name){toast('Dá um nome pro buff.');return}
+    if(d.hitDice&&!parseFormula(d.hitDice)){toast('Dado extra de acerto inválido: '+d.hitDice);return}
+    if(d.dmgDice&&!parseFormula(d.dmgDice)){toast('Dado extra de dano inválido: '+d.dmgDice);return}
+    d.duration=Math.max(0,d.duration);
+    const saved={id:d.id,name:d.name,icon:(d.iconCustom&&d.iconCustom.trim())||d.icon,
+      hitFlat:d.hitFlat,hitDice:d.hitDice,dmgFlat:d.dmgFlat,dmgDice:d.dmgDice,
+      duration:d.duration,durationLeft:d.durationLeft||0,active:d.active!==false};
+    if(saved.duration>0&&(!saved.durationLeft||saved.durationLeft>saved.duration))
+      saved.durationLeft=saved.duration;
+    if(isNew)c.buffs.push(saved);
+    else{const i=c.buffs.findIndex(x=>x.id===saved.id);
+      if(i>=0)c.buffs[i]=saved; else c.buffs.push(saved);}
+    closeForm();render();toast('Buff salvo!');
+  };
+  const first=form.querySelector('input[name="name"]');
+  if(first)setTimeout(()=>first.focus(),60);
 }
 function editItem(c,it){
   const isNew=!it;
-  if(isNew)it={id:uid(),name:'',formula:'',mp:0,attr:'FOR',periciaId:'',critAt:20,desc:''};
-  openForm(isNew?'Novo item':'Editar item',[
-    {k:'name',label:'Nome',value:it.name},
-    {k:'formula',label:'Fórmula de rolagem/dano',value:it.formula,placeholder:'2d6+2'},
-    {k:'mp',label:'Custo de MP ao usar',type:'number',value:it.mp},
-    {k:'attr',label:'Atributo da ação',type:'select',options:attrOptions(),value:it.attr},
-    {k:'periciaId',label:'Perícia associada',type:'select',options:periciaOptions(c),value:it.periciaId},
-    {k:'critAt',label:'Crítico a partir de (20 = padrão)',type:'number',value:it.critAt||20},
-    {k:'desc',label:'Descrição / efeitos',type:'textarea',value:it.desc}
-  ],data=>{
-    if(!data.name){toast('Dá um nome pro item.');return}
-    if(data.formula&&!parseFormula(data.formula)){toast('Fórmula inválida: '+data.formula);return}
-    Object.assign(it,data);
-    it.critAt=Math.min(20,Math.max(2,data.critAt||20));
-    if(isNew)c.items.push(it);
-    render(); toast('Item salvo!');
-  },isNew?null:()=>{c.items=c.items.filter(x=>x.id!==it.id);render()});
+  const orig=it;
+  const d=it?Object.assign({},it)
+    :{id:uid(),name:'',icon:'🎒',formula:'',mp:0,attr:'FOR',periciaId:'',critAt:20,desc:''};
+  if(!d.icon)d.icon='🎒';
+  d.iconCustom='';
+  const form=document.getElementById('modalForm');
+  function preview(){
+    const icon=(d.iconCustom&&d.iconCustom.trim())||d.icon;
+    let tags='';
+    if(d.formula)tags+='<span class="tag dano">🎲 '+esc(d.formula)+'</span>';
+    if(d.mp)tags+='<span class="tag custo">'+mpCostText(c,d.mp)+'</span>';
+    if(d.critAt&&d.critAt<20)tags+='<span class="tag cd">💥 crítico '+d.critAt+'–20</span>';
+    return '<div class="entry preview-entry"><div class="head"><span class="icon-tile">'+esc(icon)+'</span>'+
+      '<span class="grow"><b class="name">'+esc(d.name||'Novo item')+'</b>'+(tags?'<br>'+tags:'')+'</span></div>'+
+      (d.desc?'<p>'+esc(d.desc)+'</p>':'')+'</div>';
+  }
+  function read(){
+    const v=n=>fieldVal(form,n);
+    if(v('name')!==undefined)d.name=v('name').trim();
+    if(v('iconCustom')!==undefined)d.iconCustom=v('iconCustom');
+    if(v('formula')!==undefined)d.formula=v('formula').trim();
+    if(v('mp')!==undefined)d.mp=Math.max(0,fieldNum(form,'mp',0));
+    if(v('periciaId')!==undefined)d.periciaId=v('periciaId');
+    if(v('critAt')!==undefined)d.critAt=Math.min(20,Math.max(2,fieldNum(form,'critAt',20)));
+    if(v('desc')!==undefined)d.desc=v('desc').trim();
+  }
+  function body(){
+    return '<div id="itPreview">'+preview()+'</div>'+
+    '<section class="form-section"><h3>🪪 Identidade</h3>'+
+      '<label class="f">Nome</label><input type="text" name="name" value="'+esc(d.name)+'" placeholder="Ex.: Baralho Encantado">'+
+      '<label class="f">Ícone</label>'+iconGridHtml(ITEM_ICONS,d.icon,'pick-icon')+
+      '<input type="text" name="iconCustom" value="'+esc(d.iconCustom||'')+'" placeholder="…ou digita outro emoji aqui" maxlength="8"></section>'+
+    '<section class="form-section"><h3>🎲 Rolagem ao usar</h3>'+
+      '<div class="grid3"><div><label class="f">Fórmula</label><input type="text" name="formula" value="'+esc(d.formula||'')+'" placeholder="2d6+2"></div>'+
+      '<div><label class="f">🔵 Custo MP</label><input type="number" name="mp" min="0" value="'+esc(d.mp)+'" inputmode="numeric"></div>'+
+      '<div><label class="f">💥 Crítico ≥</label><input type="number" name="critAt" min="2" max="20" value="'+esc(d.critAt||20)+'" inputmode="numeric"></div></div>'+
+      '<div class="note">'+(d.mp?'Custo pra você: <b>'+mpCostText(c,d.mp)+'</b>':'Sem custo de MP.')+'</div>'+
+      '<label class="f">Atributo da ação</label>'+
+      pickChipsHtml(ATTRS.map(([k])=>[k,k]),d.attr,'pick-attr')+
+      '<label class="f">Perícia associada (só vale se o atributo bater)</label><select name="periciaId">'+
+      periciaOptions(c).map(([v,n])=>'<option value="'+esc(v)+'"'+(String(d.periciaId)===String(v)?' selected':'')+'>'+esc(n)+'</option>').join('')+
+      '</select></section>'+
+    '<section class="form-section"><h3>📝 Descrição / efeitos</h3>'+
+      '<textarea name="desc" placeholder="Efeitos especiais, naipes, cargas...">'+esc(d.desc||'')+'</textarea></section>';
+  }
+  function paint(){
+    modalShell(isNew?'Novo item':'Editar item',body(),
+      isNew?{}:{onDelete:()=>confirmModal('Excluir item',
+        'Excluir o item '+d.name+' de vez?','Excluir',()=>{
+          c.items=c.items.filter(x=>x.id!==d.id);render();},
+        ()=>editItem(c,orig))});
+  }
+  paint();
+  form.oninput=()=>{read();const pv=document.getElementById('itPreview');if(pv)pv.innerHTML=preview()};
+  form.onclick=e=>{
+    const btn=e.target.closest('button'); if(!btn)return;
+    read();
+    if(btn.dataset.pickIcon){d.icon=btn.dataset.pickIcon;d.iconCustom='';paint()}
+    else if(btn.dataset.pickAttr){d.attr=btn.dataset.pickAttr;paint()}
+  };
+  form.onsubmit=e=>{
+    e.preventDefault(); read();
+    if(!d.name){toast('Dá um nome pro item.');return}
+    if(d.formula&&!parseFormula(d.formula)){toast('Fórmula inválida: '+d.formula);return}
+    const saved={id:d.id,name:d.name,icon:(d.iconCustom&&d.iconCustom.trim())||d.icon,
+      formula:d.formula,mp:d.mp,attr:d.attr,periciaId:d.periciaId,
+      critAt:d.critAt,desc:d.desc};
+    if(isNew)c.items.push(saved);
+    else{const i=c.items.findIndex(x=>x.id===saved.id);
+      if(i>=0)c.items[i]=saved; else c.items.push(saved);}
+    closeForm();render();toast('Item salvo!');
+  };
+  const first=form.querySelector('input[name="name"]');
+  if(first)setTimeout(()=>first.focus(),60);
 }
 
 /* ================= ligação dos botões ================= */
@@ -1327,11 +1604,14 @@ function bindView(c){
         const data=JSON.parse(txt);
         const chars=Array.isArray(data)?data:data.chars;
         if(!Array.isArray(chars)||!chars.length||!chars[0].name) throw new Error('formato');
-        if(!confirm('Importar '+chars.length+' personagem(ns)? Isso substitui os atuais.'))return;
-        chars.forEach(normalizeChar);
-        state={chars,activeId:(data.activeId&&chars.some(x=>x.id===data.activeId))?data.activeId:chars[0].id,
-          log:Array.isArray(data.log)?data.log:[]};
-        comboDraft=null;lastResult={};render();toast('Backup importado!');
+        confirmModal('Importar backup',
+          'Importar '+chars.length+' personagem(ns)? Isso substitui os atuais neste navegador.',
+          'Importar',()=>{
+            chars.forEach(normalizeChar);
+            state={chars,activeId:(data.activeId&&chars.some(x=>x.id===data.activeId))?data.activeId:chars[0].id,
+              log:Array.isArray(data.log)?data.log:[]};
+            comboDraft=null;lastResult={};render();toast('Backup importado!');
+          });
       }catch(e){toast('Arquivo inválido. Tem que ser o JSON exportado daqui.')}
     });
   };
@@ -1355,6 +1635,8 @@ function handleAction(c,ds,el){
   if(a==='rest'){const k=ds.k;c[k]=k==='hp'?c.hpMax:c.mpMax;
     log(c.name+' descansou: '+k.toUpperCase()+' cheio');render();return}
   if(a==='pass-turn'){passTurn(c);return}
+  if(a==='combo-attr'){readComboDraft();comboDraft.attr=ds.v;render();return}
+  if(a==='combo-pericia'){readComboDraft();comboDraft.periciaId=ds.v;render();return}
   if(a==='combo-roll'){doComboRoll(c);return}
   if(a==='combo-load'){
     const x=c.combos.find(y=>y.id===ds.id); if(!x)return;
@@ -1365,23 +1647,47 @@ function handleAction(c,ds,el){
   }
   if(a==='combo-save'){
     const cd=readComboDraft();
-    openForm('Salvar preset de combo',[{k:'name',label:'Nome do preset',value:cd.name||cd.actionName}],
-      data=>{
-        if(!data.name)return;
-        const preset={id:uid(),name:data.name,actionName:cd.actionName,attr:cd.attr,
-          periciaId:cd.periciaId,formula:cd.formula,mp:cd.mp,critAt:cd.critAt,
-          buffIds:c.buffs.filter(b=>b.active).map(b=>b.id)};
-        const old=c.combos.findIndex(x=>x.name.toLowerCase()===data.name.toLowerCase());
-        if(old>=0)c.combos[old]=preset; else c.combos.push(preset);
-        comboDraft.name=data.name; render(); toast('Preset salvo!');
-      });
+    const per=periciaById(c,cd.periciaId);
+    const gate=periciaGate(per,cd.attr,passiveBonusFor(c,per));
+    const activeBuffs=c.buffs.filter(b=>b.active);
+    const form=modalShell('Salvar preset de combo',
+      '<div class="entry preview-entry"><div class="head"><span class="icon-tile">💥</span>'+
+      '<span class="grow"><b class="name">'+esc(cd.actionName)+'</b><br>'+
+      '<span class="tag dano">🎲 d20'+(gate.bonus?' + '+gate.bonus+' perícia':'')+' · dano '+esc(cd.formula||'—')+'</span>'+
+      '<span class="tag sup">'+esc(cd.attr)+(per?' · '+esc(per.name):'')+'</span>'+
+      (cd.mp?'<span class="tag custo">'+mpCostText(c,cd.mp)+'</span>':'')+
+      (cd.critAt<20?'<span class="tag cd">💥 crítico '+cd.critAt+'–20</span>':'')+
+      '</span></div>'+
+      (per?'<div class="'+(gate.active?'ok-msg':'warn')+'">'+esc(gate.msg)+'</div>':'')+
+      '<p>'+(activeBuffs.length
+        ?'Buffs ligados: '+activeBuffs.map(b=>esc((b.icon||'✨')+' '+b.name)).join(', ')
+        :'Nenhum buff ligado.')+'</p></div>'+
+      '<section class="form-section"><h3>⭐ Nome do preset</h3>'+
+      '<input type="text" name="name" value="'+esc(cd.name||cd.actionName)+'" placeholder="Ex.: Baralho Encantado">'+
+      '<div class="note">Salvar com o nome de um preset existente substitui ele.</div></section>',
+      {saveLabel:'Salvar preset'});
+    form.oninput=null; form.onclick=null;
+    form.onsubmit=e=>{
+      e.preventDefault();
+      const name=(fieldVal(form,'name')||'').trim();
+      if(!name){toast('Dá um nome pro preset.');return}
+      const preset={id:uid(),name,actionName:cd.actionName,attr:cd.attr,
+        periciaId:cd.periciaId,formula:cd.formula,mp:cd.mp,critAt:cd.critAt,
+        buffIds:activeBuffs.map(b=>b.id)};
+      const old=c.combos.findIndex(x=>x.name.toLowerCase()===name.toLowerCase());
+      if(old>=0)c.combos[old]=preset; else c.combos.push(preset);
+      comboDraft.name=name; closeForm(); render(); toast('Preset salvo!');
+    };
+    const first=form.querySelector('input[name="name"]');
+    if(first)setTimeout(()=>{first.focus();first.select()},60);
     return;
   }
   if(a==='ability-use'){const x=c.abilities.find(y=>y.id===ds.id);if(x)useAbility(c,x);return}
   if(a==='ability-new'){editAbility(c,null);return}
   if(a==='ability-edit'){editAbility(c,c.abilities.find(y=>y.id===ds.id));return}
   if(a==='ability-del'){const x=c.abilities.find(y=>y.id===ds.id);
-    if(x&&confirm('Excluir a skill '+x.name+'?')){c.abilities=c.abilities.filter(y=>y.id!==ds.id);render()}return}
+    if(x)confirmModal('Excluir skill','Excluir a skill '+x.name+' de vez?','Excluir',()=>{
+      c.abilities=c.abilities.filter(y=>y.id!==ds.id);render();});return}
   if(a==='summon-add'){
     const x=c.abilities.find(y=>y.id===ds.id); if(!x)return;
     if(x.cooldownLeft>0){toast(x.name+' em cooldown.');return}
@@ -1399,7 +1705,7 @@ function handleAction(c,ds,el){
       hitFormula:sm.hitFormula,hitBonus:sm.hitBonus,
       damageFormula:sm.damageFormula,critAt:sm.critAt||x.critAt||20});
     let totalDmg=0;
-    lastResult['summon:'+x.id]='<b>'+esc(icon)+' '+esc(mName)+' — '+results.length+' em campo</b> '+
+    lastResult['summon:'+x.id]='<b class="result-title">'+esc(icon)+' '+esc(mName)+' — '+results.length+' em campo</b> '+
       '<span class="note">ataque '+esc(sm.hitFormula)+' · dano '+esc(sm.damageFormula)+'</span><br>'+
       results.map((r,i)=>{
         totalDmg+=r.damageTotal;
@@ -1430,15 +1736,18 @@ function handleAction(c,ds,el){
   if(a==='passive-new'){editPassive(c,null);return}
   if(a==='passive-edit'){editPassive(c,c.passives.find(y=>y.id===ds.id));return}
   if(a==='passive-del'){const x=c.passives.find(y=>y.id===ds.id);
-    if(x&&confirm('Excluir a passiva '+x.name+'?')){c.passives=c.passives.filter(y=>y.id!==ds.id);render()}return}
+    if(x)confirmModal('Excluir passiva','Excluir a passiva '+x.name+' de vez?','Excluir',()=>{
+      c.passives=c.passives.filter(y=>y.id!==ds.id);render();});return}
   if(a==='buff-new'){editBuff(c,null);return}
   if(a==='buff-edit'){editBuff(c,c.buffs.find(y=>y.id===ds.id));return}
   if(a==='buff-del'){const x=c.buffs.find(y=>y.id===ds.id);
-    if(x&&confirm('Excluir o buff '+x.name+'?')){c.buffs=c.buffs.filter(y=>y.id!==ds.id);render()}return}
+    if(x)confirmModal('Excluir buff','Excluir o buff '+x.name+' de vez?','Excluir',()=>{
+      c.buffs=c.buffs.filter(y=>y.id!==ds.id);render();});return}
   if(a==='item-new'){editItem(c,null);return}
   if(a==='item-edit'){editItem(c,c.items.find(y=>y.id===ds.id));return}
   if(a==='item-del'){const x=c.items.find(y=>y.id===ds.id);
-    if(x&&confirm('Excluir o item '+x.name+'?')){c.items=c.items.filter(y=>y.id!==ds.id);render()}return}
+    if(x)confirmModal('Excluir item','Excluir o item '+x.name+' de vez?','Excluir',()=>{
+      c.items=c.items.filter(y=>y.id!==ds.id);render();});return}
   if(a==='item-use'){
     const it=c.items.find(y=>y.id===ds.id); if(!it)return;
     const paidMp=spendMp(c,it.mp||0); if(paidMp===false)return;
@@ -1475,7 +1784,7 @@ function handleAction(c,ds,el){
     const pb=passiveBonusFor(c,p);
     const bonus=p.bonus+(pb?pb.bonus:0);
     const nat=d(20), total=nat+bonus;
-    lastResult.pericia='🎲 <b>'+esc(p.name)+'</b> ('+p.attr+') d20 (<b>'+nat+'</b>) + '+bonus+
+    lastResult.pericia='<b class="result-title">🎲 '+esc(p.name)+'</b> ('+p.attr+') d20 (<b>'+nat+'</b>) + '+bonus+
       ' = <span class="tot">'+total+'</span>'+
       (nat===20?'<br><span class="crit">💥 20 NATURAL — crítico, acerto garantido!</span>':'')+
       (nat===1?'<br><span class="fail">💀 1 NATURAL — falha completa!</span>':'');
@@ -1491,10 +1800,12 @@ function handleAction(c,ds,el){
   if(a==='char-edit'){editChar(c,false);return}
   if(a==='char-del'){
     if(state.chars.length<=1){toast('Tem que sobrar pelo menos um personagem.');return}
-    if(confirm('Excluir '+c.name+' de vez?')){
-      state.chars=state.chars.filter(x=>x.id!==c.id);
-      state.activeId=state.chars[0].id;comboDraft=null;lastResult={};render();
-    }return;
+    confirmModal('Excluir personagem',
+      'Excluir '+c.name+' de vez? Skills, passivas e inventário dele somem junto.',
+      'Excluir',()=>{
+        state.chars=state.chars.filter(x=>x.id!==c.id);
+        state.activeId=state.chars[0].id;comboDraft=null;lastResult={};render();
+      });return;
   }
   if(a==='filter-nature'){skillFilter.nature=ds.v;render();return}
   if(a==='filter-funcao'){skillFilter.funcao=ds.v;render();return}
@@ -1532,4 +1843,22 @@ if(typeof module!=='undefined' && module.exports){
   module.exports.abilityDraft=abilityDraft;
   module.exports.abilityEditorHtml=abilityEditorHtml;
   module.exports.abilityPreviewHtml=abilityPreviewHtml;
+  module.exports.blankChar=blankChar;
+  module.exports.zoriel=zoriel;
+  module.exports.normalizeChar=normalizeChar;
+  module.exports.viewSessao=viewSessao;
+  module.exports.viewFicha=viewFicha;
+  module.exports.viewSkills=viewSkills;
+  module.exports.viewDados=viewDados;
+  module.exports.charPreviewHtml=charPreviewHtml;
+  module.exports.activeBuffTotals=activeBuffTotals;
+  module.exports.passTurn=passTurn;
+  module.exports.editChar=editChar;
+  module.exports.editPassive=editPassive;
+  module.exports.editBuff=editBuff;
+  module.exports.editItem=editItem;
+  module.exports.confirmModal=confirmModal;
+  module.exports.closeForm=closeForm;
+  module.exports.handleAction=handleAction;
+  module.exports.setStateForTest=(st,lr)=>{state=st;lastResult=lr||{};comboDraft=null};
 }
