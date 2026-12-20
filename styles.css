@@ -211,6 +211,12 @@ input[type=color]{width:100%; height:49px; border:1px solid var(--line); border-
   background:linear-gradient(160deg,color-mix(in srgb,var(--bad) 16%, var(--deep)),var(--deep) 68%)}
 .result .tot{font-size:29px; font-weight:900; letter-spacing:-.01em; font-variant-numeric:tabular-nums}
 .result-title{display:block; font-size:16.5px; margin-bottom:2px}
+.result .die{opacity:.72; font-variant-numeric:tabular-nums}
+.result .die-best{display:inline-block; min-width:1.55em; text-align:center; padding:0 .18em;
+  border-radius:7px; color:#fff; font-variant-numeric:tabular-nums;
+  background:linear-gradient(135deg,var(--accent),color-mix(in srgb,var(--accent) 58%, #ec4899));
+  box-shadow:0 2px 8px rgba(0,0,0,.35)}
+.weapon-entry .big{margin-top:11px}
 .crit{color:var(--gold); font-weight:900}
 .fail{color:var(--bad); font-weight:900}
 .warn{color:var(--gold); font-size:13.5px; margin-top:8px; line-height:1.55;
@@ -363,8 +369,8 @@ details summary:hover{color:var(--txt)}
    Tudo aqui dentro é min-width: o celular continua exatamente como era.
    A aba ativa vem em #app[data-tab] e os cards são endereçados pela ordem
    em que cada view os monta:
-   sessao: 1 status · 2 combo · 3 skills usáveis · 4 histórico
-   ficha:  1 personagem · 2 atributos · 3 perícias · 4 inventário · 5 backup
+   sessao: 1 status · 2 arma · 3 buffs · 4 skills usáveis · 5 histórico
+   ficha:  1 personagem · 2 atributos · 3 perícias · 4 armas · 5 inventário · 6 backup
    skills: 1 skills · 2 passivas · 3 buffs
    dados:  1 rolador · 2 histórico */
 @media(min-width:900px){
@@ -404,16 +410,17 @@ details summary:hover{color:var(--txt)}
   .formula-row input{font-size:19px}
   #modalCard{max-width:780px; padding:25px 27px; max-height:89dvh}
 
-  /* ---- Sessão: status + combo à esquerda, skills e histórico à direita ---- */
+  /* ---- Sessão: status + arma + buffs à esquerda, skills e histórico à direita ---- */
   #app[data-tab="sessao"]{grid-template-columns:minmax(370px,5fr) 7fr}
   #app[data-tab="sessao"]>.card:nth-child(1){grid-column:1}
   #app[data-tab="sessao"]>.card:nth-child(2){grid-column:1}
-  #app[data-tab="sessao"]>.card:nth-child(3){grid-column:2; grid-row:1 / span 2}
-  #app[data-tab="sessao"]>.card:nth-child(4){grid-column:2}
+  #app[data-tab="sessao"]>.card:nth-child(3){grid-column:1}
+  #app[data-tab="sessao"]>.card:nth-child(4){grid-column:2; grid-row:1 / span 3}
+  #app[data-tab="sessao"]>.card:nth-child(5){grid-column:2}
 
   /* ---- Ficha: duas colunas, backup embaixo ocupando tudo ---- */
   #app[data-tab="ficha"]{grid-template-columns:1fr 1fr}
-  #app[data-tab="ficha"]>.card:nth-child(5){grid-column:1 / -1}
+  #app[data-tab="ficha"]>.card:nth-child(6){grid-column:1 / -1}
 
   /* ---- Skills: grade de cards 2 colunas; passivas e buffs lado a lado ---- */
   #app[data-tab="skills"]{grid-template-columns:1fr 1fr}
@@ -441,20 +448,20 @@ details summary:hover{color:var(--txt)}
 
   /* Sessão: coluna de ação fixa e skills usáveis em 2 colunas */
   #app[data-tab="sessao"]{grid-template-columns:470px 1fr}
-  #app[data-tab="sessao"]>.card:nth-child(3){
+  #app[data-tab="sessao"]>.card:nth-child(4){
     display:grid; grid-template-columns:1fr 1fr; gap:13px; align-items:start}
-  #app[data-tab="sessao"]>.card:nth-child(3)>h2,
-  #app[data-tab="sessao"]>.card:nth-child(3)>.empty{grid-column:1 / -1}
-  #app[data-tab="sessao"]>.card:nth-child(3) .entry{margin-bottom:0}
+  #app[data-tab="sessao"]>.card:nth-child(4)>h2,
+  #app[data-tab="sessao"]>.card:nth-child(4)>.empty{grid-column:1 / -1}
+  #app[data-tab="sessao"]>.card:nth-child(4) .entry{margin-bottom:0}
 
-  /* Ficha: 3 colunas — personagem/atributos/perícias, inventário largo + backup */
+  /* Ficha: 3 colunas — personagem/atributos/perícias/armas, inventário largo + backup */
   #app[data-tab="ficha"]{grid-template-columns:1fr 1fr 1.15fr}
-  #app[data-tab="ficha"]>.card:nth-child(4){grid-column:1 / span 2;
+  #app[data-tab="ficha"]>.card:nth-child(5){grid-column:1 / span 2;
     display:grid; grid-template-columns:1fr 1fr; gap:13px; align-items:start}
-  #app[data-tab="ficha"]>.card:nth-child(4)>h2,
-  #app[data-tab="ficha"]>.card:nth-child(4)>.empty{grid-column:1 / -1}
-  #app[data-tab="ficha"]>.card:nth-child(4) .entry{margin-bottom:0}
-  #app[data-tab="ficha"]>.card:nth-child(5){grid-column:3}
+  #app[data-tab="ficha"]>.card:nth-child(5)>h2,
+  #app[data-tab="ficha"]>.card:nth-child(5)>.empty{grid-column:1 / -1}
+  #app[data-tab="ficha"]>.card:nth-child(5) .entry{margin-bottom:0}
+  #app[data-tab="ficha"]>.card:nth-child(6){grid-column:3}
 
   /* Skills: grade de 3 colunas */
   #app[data-tab="skills"]>.card:nth-child(1){grid-template-columns:repeat(3,1fr)}

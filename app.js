@@ -74,19 +74,28 @@ function periciaGate(pericia, actionAttr, passiveBonus){
   return {bonus:0,active:false,
     msg:'🚫 '+pericia.name+' NÃO ativa: a ação usa '+actionAttr+', a perícia é '+pericia.attr+' → +0'};
 }
-/* Combo: tentativa ?d20 + perícia (se ativar) + buffs; dano com crítico duplicando tudo. */
-function rollComboCore(cfg, rng){
-  const nat=d(20,rng);
-  const critAt=cfg.critAt||20;
+/* Acerto pela regra do atributo (Opção A): o atributo da ação diz QUANTOS
+   d20 rolam (INT 4 = 4d20), vale o MAIOR dado, soma o bônus da perícia
+   (se o gate permitir) e os buffs ligados.
+   Crítico: maior dado >= limiar (18 crita 18/19/20), dano duplicado.
+   Falha completa: só se o maior dado for 1 (todos os dados 1), sem dano. */
+function rollActionCore(cfg, rng){
+  cfg=cfg||{};
+  const diceCount=Math.max(1,Math.min(20,Math.floor(+cfg.attrValue)||1));
+  const rolls=[];
+  for(let i=0;i<diceCount;i++) rolls.push(d(20,rng));
+  const nat=Math.max.apply(null,rolls);
+  const critAt=Math.min(20,Math.max(2,+cfg.critAt||20));
   const isFail=nat===1;
   const isCrit=!isFail && nat>=critAt;
-  const buffHitFlat=cfg.buffHitFlat||0;
+  const buffHitFlat=+cfg.buffHitFlat||0;
   let buffHitDice=null, buffHitDiceTotal=0;
   if(cfg.buffHitDice){
     buffHitDice=rollFormula(cfg.buffHitDice,{rng});
     if(buffHitDice) buffHitDiceTotal=buffHitDice.total;
   }
-  const hitTotal=nat+(cfg.periciaBonus||0)+buffHitFlat+buffHitDiceTotal;
+  const periciaBonus=+cfg.periciaBonus||0;
+  const hitTotal=nat+periciaBonus+buffHitFlat+buffHitDiceTotal;
   let damage=null;
   if(!isFail && cfg.damageFormula){
     damage=rollFormula(cfg.damageFormula,{crit:isCrit,rng});
@@ -95,26 +104,13 @@ function rollComboCore(cfg, rng){
       if(extra){damage.total+=extra.total;damage.parts=damage.parts.concat(extra.parts)}
     }
     if(damage && cfg.buffDmgFlat){
-      const v=cfg.buffDmgFlat*(isCrit?2:1);
+      const v=(+cfg.buffDmgFlat)*(isCrit?2:1);
       damage.total+=v;
       damage.parts.push({label:(v<0?'−':'+')+Math.abs(v)+' buff',rolls:null,sum:v});
     }
   }
-  return {nat,critAt,isFail,isCrit,hitTotal,damage,
-    periciaBonus:cfg.periciaBonus||0,buffHitFlat,buffHitDice};
-}
-/* Summons: 1 acerto ?d20 por minion em campo, dano e crítico individuais. */
-function rollSummonsCore(cfg, rng){
-  const results=[];
-  for(let i=0;i<cfg.count;i++){
-    const r=rollComboCore({
-      critAt:cfg.critAt||20,
-      periciaBonus:cfg.hitBonus||0,
-      damageFormula:cfg.damageFormula
-    },rng);
-    results.push(r);
-  }
-  return results;
+  return {rolls,diceCount,attr:cfg.attr||'',nat,critAt,isFail,isCrit,hitTotal,damage,
+    periciaBonus,buffHitFlat,buffHitDice};
 }
 /* Fórmula de acerto do summon: o termo d20 diz quantos ataques cada minion
    faz (2d20+2 = dois ataques, cada um com seu crítico); o bônus fixo vale
@@ -213,7 +209,12 @@ function normalizeAbility(a){
   if(!a.id) a.id=uid();
   a.kind=a.kind==='summon'?'summon':'skill';
   a.nature=a.nature==='fisica'?'fisica':'magica';
-  a.functions=Array.isArray(a.functions)?a.functions:[];
+  a.functions=(Array.isArray(a.functions)?a.functions:[])
+    .filter(f=>['Dano','Buff','Heal','Suporte','Controle','Utilidade'].includes(f));
+  a.mp=Number.isFinite(+a.mp)&&+a.mp>0?+a.mp:0;
+  a.cooldown=Number.isFinite(+a.cooldown)&&+a.cooldown>0?Math.floor(+a.cooldown):0;
+  a.cooldownLeft=Number.isFinite(+a.cooldownLeft)&&+a.cooldownLeft>0?Math.floor(+a.cooldownLeft):0;
+  if(!['FOR','DES','CON','INT','PRE'].includes(a.attr))a.attr='INT';
   a.icon=defaultSkillIcon(a);
   a.effects=(Array.isArray(a.effects)?a.effects:[]).map(normalizeEffect).filter(Boolean);
   a.critAt=Math.min(20,Math.max(2,+a.critAt||20));
@@ -231,11 +232,13 @@ function normalizeAbility(a){
     s.critAt=Math.min(20,Math.max(2,+s.critAt||a.critAt||20));
     s.duration=Number.isFinite(+s.duration)&&+s.duration>0?+s.duration:0;
     s.special=typeof s.special==='string'?s.special:'';
-    s.inField=(Array.isArray(s.inField)?s.inField:[]).slice(0,s.max).map(m=>({
-      hp:Math.max(0,+((m&&m.hp))||s.hpMax),
-      hpMax:Math.max(1,+((m&&m.hpMax))||s.hpMax),
-      roundsLeft:m&&Number.isFinite(+m.roundsLeft)?+m.roundsLeft:null
-    }));
+    s.inField=(Array.isArray(s.inField)?s.inField:[]).slice(0,s.max).map(m=>{
+      const mHpMax=Math.max(1,+((m&&m.hpMax))||s.hpMax);
+      const mHp=(m&&m.hp!==undefined&&m.hp!==null&&Number.isFinite(+m.hp))
+        ?Math.max(0,Math.min(mHpMax,+m.hp)):mHpMax;
+      return {hp:mHp,hpMax:mHpMax,
+        roundsLeft:m&&Number.isFinite(+m.roundsLeft)?+m.roundsLeft:null};
+    }).filter(m=>m.hp>0);
     a.summon=s;
   }
   return a;
@@ -254,14 +257,14 @@ function fixedPericias(bonuses){
 }
 /* Normaliza qualquer lista antiga/importada pra lista fixa: preserva id e
    bônus das que casarem por nome (id preservado mantém o vínculo de
-   skill/combo/item), descarta extras e faltantes entram com bônus 0. */
+   skill/arma/item), descarta extras e faltantes entram com bônus 0. */
 function normalizePericias(list){
   const old=Array.isArray(list)?list:[];
   const usedIds=new Set();
   return FIXED_PERICIAS.map(([name,attr])=>{
     const found=old.find(x=>x&&typeof x.name==='string'&&
       x.name.trim().toLowerCase()===name.toLowerCase());
-    let id=found&&found.id!=null&&String(found.id)!==''?found.id:uid();
+    let id=found&&typeof found.id==='string'&&/^[A-Za-z0-9_-]+$/.test(found.id)?found.id:uid();
     if(usedIds.has(id)) id=uid();
     usedIds.add(id);
     return {id,name,attr,bonus:found&&Number.isFinite(+found.bonus)?+found.bonus:0};
@@ -299,7 +302,7 @@ function mpCostWithEco(cost,eco){
   return Math.max(0,base-discount);
 }
 if(typeof module!=='undefined' && module.exports){
-  module.exports={parseFormula,rollFormula,formulaText,periciaGate,rollComboCore,rollSummonsCore,parseHitFormula,rollSummonAttacksCore,EFFECT_TYPES,effectTypeLabel,normalizeEffect,effectSummary,SUMMON_ICONS,SKILL_ICONS,defaultSkillIcon,normalizeAbility,ecoOf,mpCostWithEco,FIXED_PERICIAS,fixedPericias,normalizePericias,PERICIA_POINTS_BASE,PERICIA_BONUS_MAX,periciaPoints,canIncreasePericia,canDecreasePericia};
+  module.exports={parseFormula,rollFormula,formulaText,periciaGate,rollActionCore,parseHitFormula,rollSummonAttacksCore,EFFECT_TYPES,effectTypeLabel,normalizeEffect,effectSummary,SUMMON_ICONS,SKILL_ICONS,defaultSkillIcon,normalizeAbility,ecoOf,mpCostWithEco,FIXED_PERICIAS,fixedPericias,normalizePericias,PERICIA_POINTS_BASE,PERICIA_BONUS_MAX,periciaPoints,canIncreasePericia,canDecreasePericia};
 }
 
 /* ================= dados / estado ================= */
@@ -308,6 +311,7 @@ const FUNCOES=['Dano','Buff','Heal','Suporte','Controle','Utilidade'];
 const CHAR_ICONS=['⚔️','🎭','🕷️','🧙','🧝','💀','🐺','🔥','❄️','⚡','🌙','☀️','🛡️','🏹','🔮','👁️','🩸','🌿','🐉','👻'];
 const PASSIVE_ICONS=['🌿','🎭','👁️','🛡️','💚','🔥','❄️','⚡','🌙','🕸️','🐺','💀','✨','🌀','🩸','🧠'];
 const BUFF_ICONS=['✨','🙏','💪','🛡️','🔥','⚡','💚','🌙','☀️','🌀','🎯','💢','🧊','🌿','👁️','🩸'];
+const WEAPON_ICONS=['⚔️','🗡️','🏹','🪓','🔨','🪄','🔮','🛡️','🥊','🪃','🔱','🌙','🔥','❄️','⚡','🩸'];
 const ITEM_ICONS=['🎒','🃏','⚔️','🏹','🛡️','🧪','🔮','📿','💍','🗝️','📜','🔥','❄️','⚡','💎','🍖'];
 const ACCENTS=['#8b5cf6','#22c55e','#ef4444','#f59e0b','#06b6d4','#ec4899','#eab308','#64748b'];
 const LS_KEY='rpg-site-v1';
@@ -316,7 +320,7 @@ function blankChar(){
   return {id:uid(),name:'Novo personagem',icon:'⚔️',player:'',classe:'',level:1,race:'',age:'',gender:'',
     photo:'',accent:'#8b5cf6',hp:10,hpMax:10,mp:10,mpMax:10,eco:0,armor:0,initiative:0,round:1,
     attrs:{FOR:1,DES:1,CON:1,INT:1,PRE:1},
-    pericias:fixedPericias(),abilities:[],passives:[],buffs:[],items:[],combos:[]};
+    pericias:fixedPericias(),abilities:[],passives:[],buffs:[],items:[],weapons:[],equippedWeaponId:''};
 }
 function zoriel(){
   const c=blankChar();
@@ -352,43 +356,144 @@ function zoriel(){
     {id:uid(),name:'Bênção',icon:'🙏',hitFlat:2,hitDice:'',dmgFlat:0,dmgDice:'',duration:3,durationLeft:3,active:false},
     {id:uid(),name:'Dano extra',icon:'💢',hitFlat:0,hitDice:'',dmgFlat:0,dmgDice:'1d4',duration:0,durationLeft:0,active:false}
   ];
-  c.combos=[
-    {id:uid(),name:'Baralho Encantado',actionName:'Disparar carta',attr:'INT',periciaId:arcano.id,
-     formula:'2d6+2',mp:0,critAt:20,buffIds:[]},
-    {id:uid(),name:'Bater (corpo a corpo)',actionName:'Bater',attr:'FOR',
-     periciaId:c.pericias.find(p=>p.name==='Luta').id,formula:'1d6+2',mp:0,critAt:20,buffIds:[]}
-  ];
   return c;
 }
 
 let state=null, tab='sessao', skillFilter={nature:'todas',funcao:'todas'};
-let comboDraft=null; // {name,actionName,attr,periciaId,formula,mp,critAt}
-let lastResult={};   // html por área: combo, dados, skill:<id>...
+let lastResult={};   // html por área: weapon, dados, skill:<id>...
+function safeId(id){return typeof id==='string'&&/^[A-Za-z0-9_-]+$/.test(id)?id:uid()}
+function numOr(v,fb){return Number.isFinite(+v)?+v:fb}
+function strOr(v,fb){return typeof v==='string'?v:(fb||'')}
+function normalizeWeapon(w){
+  if(!w||typeof w!=='object') return null;
+  return {id:safeId(w.id),name:strOr(w.name,'Arma sem nome')||'Arma sem nome',
+    icon:strOr(w.icon,'⚔️')||'⚔️',
+    formula:strOr(w.formula,'1d6')||'1d6',
+    mp:Math.max(0,numOr(w.mp,0)),
+    attr:ATTRS.some(([k])=>k===w.attr)?w.attr:'FOR',
+    periciaId:strOr(w.periciaId,''),
+    critAt:Math.min(20,Math.max(2,numOr(w.critAt,20))),
+    desc:strOr(w.desc,'')};
+}
+function dedupeIds(list){
+  const seen=new Set();
+  for(const x of list){ x.id=safeId(x.id);
+    if(seen.has(x.id)) x.id=uid();
+    seen.add(x.id); }
+  return list;
+}
 function normalizeChar(c){
   if(!c||typeof c!=='object') return c;
-  c.eco=ecoOf(c); /* personagem antigo/import sem ECO assume 0 */
-  if(!c.icon)c.icon='⚔️'; /* ícone do personagem (dados antigos ganham padrão) */
-  for(const key of ['passives','buffs','items'])
-    if(Array.isArray(c[key]))for(const x of c[key])
-      if(x&&!x.icon)x.icon=key==='passives'?'🌿':key==='buffs'?'✨':'🎒';
-  c.pericias=normalizePericias(c.pericias); /* perícias fixas, bônus preservado */
-  if(Array.isArray(c.abilities)) c.abilities.forEach(normalizeAbility);
-  const validPer=new Set(c.pericias.map(p=>p.id));
-  for(const key of ['abilities','items','combos'])
-    if(Array.isArray(c[key])) for(const x of c[key])
-      if(x&&x.periciaId&&!validPer.has(x.periciaId)) x.periciaId='';
+  c.id=safeId(c.id);
+  c.name=strOr(c.name,'Sem nome')||'Sem nome';
+  c.icon=strOr(c.icon,'⚔️')||'⚔️';
+  for(const k of ['player','classe','race','age','gender','photo']) c[k]=strOr(c[k],'');
+  c.level=Math.max(1,Math.floor(numOr(c.level,1)));
+  c.accent=/^#[0-9a-f]{6}$/i.test(c.accent||'')?c.accent:'#8b5cf6';
+  c.hpMax=Math.max(1,numOr(c.hpMax,10)); c.mpMax=Math.max(0,numOr(c.mpMax,10));
+  c.hp=Math.max(0,Math.min(c.hpMax,numOr(c.hp,c.hpMax)));
+  c.mp=Math.max(0,Math.min(c.mpMax,numOr(c.mp,c.mpMax)));
+  c.eco=ecoOf(c);
+  c.armor=numOr(c.armor,0); c.initiative=numOr(c.initiative,0);
+  c.round=Math.max(1,Math.floor(numOr(c.round,1)));
+  if(!c.attrs||typeof c.attrs!=='object') c.attrs={};
+  for(const [k] of ATTRS)
+    c.attrs[k]=Math.max(0,Math.min(6,Math.floor(numOr(c.attrs[k],1))));
+  /* perícias fixas preservando bônus; mapa de id antigo -> novo pro vínculo */
+  const oldPer=Array.isArray(c.pericias)?c.pericias:[];
+  c.pericias=normalizePericias(oldPer);
+  const perIdMap={};
+  for(const p of c.pericias){
+    const old=oldPer.find(x=>x&&typeof x.name==='string'&&
+      x.name.trim().toLowerCase()===p.name.toLowerCase());
+    if(old&&old.id!=null) perIdMap[old.id]=p.id;
+  }
+  const fixPerRef=x=>{
+    if(x.periciaId&&perIdMap[x.periciaId]) x.periciaId=perIdMap[x.periciaId];
+    if(x.periciaId&&!c.pericias.some(p=>p.id===x.periciaId)) x.periciaId='';
+  };
+  c.abilities=dedupeIds((Array.isArray(c.abilities)?c.abilities:[])
+    .filter(a=>a&&typeof a==='object'));
+  c.abilities.forEach(a=>{normalizeAbility(a);a.name=strOr(a.name,'Skill sem nome')||'Skill sem nome';fixPerRef(a)});
+  c.passives=dedupeIds((Array.isArray(c.passives)?c.passives:[])
+    .filter(x=>x&&typeof x==='object').map(x=>{
+      x.name=strOr(x.name,'Passiva sem nome')||'Passiva sem nome';
+      x.icon=strOr(x.icon,'🌿')||'🌿'; x.desc=strOr(x.desc,'');
+      if(x.regen&&typeof x.regen==='object'&&numOr(x.regen.amount,0)>0){
+        x.regen={resource:x.regen.resource==='hp'?'hp':'mp',
+          amount:numOr(x.regen.amount,0),condition:strOr(x.regen.condition,''),
+          active:x.regen.active!==false};
+      }else x.regen=null;
+      if(x.periciaBonus&&typeof x.periciaBonus==='object'&&
+          FIXED_PERICIAS.some(([n])=>n===x.periciaBonus.periciaName)){
+        x.periciaBonus={periciaName:x.periciaBonus.periciaName,
+          bonus:numOr(x.periciaBonus.bonus,0),
+          altAttr:ATTRS.some(([k])=>k===x.periciaBonus.altAttr)?x.periciaBonus.altAttr:null};
+      }else x.periciaBonus=null;
+      return x;
+    }));
+  c.buffs=dedupeIds((Array.isArray(c.buffs)?c.buffs:[])
+    .filter(x=>x&&typeof x==='object').map(x=>{
+      x.name=strOr(x.name,'Buff sem nome')||'Buff sem nome';
+      x.icon=strOr(x.icon,'✨')||'✨';
+      x.hitFlat=numOr(x.hitFlat,0); x.dmgFlat=numOr(x.dmgFlat,0);
+      x.hitDice=strOr(x.hitDice,''); x.dmgDice=strOr(x.dmgDice,'');
+      if(x.hitDice&&!parseFormula(x.hitDice))x.hitDice='';
+      if(x.dmgDice&&!parseFormula(x.dmgDice))x.dmgDice='';
+      x.duration=Math.max(0,Math.floor(numOr(x.duration,0)));
+      x.durationLeft=x.duration>0
+        ?Math.max(0,Math.min(x.duration,Math.floor(numOr(x.durationLeft,x.duration)))):0;
+      x.active=x.active===true;
+      return x;
+    }));
+  c.items=dedupeIds((Array.isArray(c.items)?c.items:[])
+    .filter(x=>x&&typeof x==='object').map(x=>{
+      x.name=strOr(x.name,'Item sem nome')||'Item sem nome';
+      x.icon=strOr(x.icon,'🎒')||'🎒'; x.formula=strOr(x.formula,'');
+      x.mp=Math.max(0,numOr(x.mp,0));
+      if(!ATTRS.some(([k])=>k===x.attr))x.attr='FOR';
+      x.critAt=Math.min(20,Math.max(2,numOr(x.critAt,20)));
+      x.desc=strOr(x.desc,''); fixPerRef(x);
+      return x;
+    }));
+  c.weapons=dedupeIds((Array.isArray(c.weapons)?c.weapons:[])
+    .map(normalizeWeapon).filter(Boolean));
+  c.weapons.forEach(fixPerRef);
+  if(!c.weapons.some(w=>w.id===c.equippedWeaponId))
+    c.equippedWeaponId=c.weapons.length?c.weapons[0].id:'';
+  delete c.combos; /* presets de combo antigos: ignorados e limpos */
   return c;
+}
+function normalizeState(s){
+  if(!s||typeof s!=='object'||!Array.isArray(s.chars)) return null;
+  s.chars=s.chars.filter(c=>c&&typeof c==='object');
+  if(!s.chars.length) return null;
+  const seen=new Set();
+  for(const c of s.chars){ normalizeChar(c);
+    if(seen.has(c.id)) c.id=uid();
+    seen.add(c.id); }
+  if(!s.chars.some(c=>c.id===s.activeId)) s.activeId=s.chars[0].id;
+  s.log=(Array.isArray(s.log)?s.log:[])
+    .filter(e=>e&&typeof e==='object')
+    .map(e=>({t:strOr(e.t,''),when:strOr(e.when,'')})).slice(0,80);
+  return s;
 }
 function loadState(){
   try{
     const raw=localStorage.getItem(LS_KEY);
-    if(raw){const s=JSON.parse(raw);
-      if(s&&Array.isArray(s.chars)&&s.chars.length){s.chars.forEach(normalizeChar);return s;}}
+    if(raw){const s=normalizeState(JSON.parse(raw)); if(s)return s;}
   }catch(e){}
   const z=zoriel();
   return {chars:[z],activeId:z.id,log:[]};
 }
-function save(){try{localStorage.setItem(LS_KEY,JSON.stringify(state))}catch(e){}}
+let saveWarned=false;
+function save(){
+  try{localStorage.setItem(LS_KEY,JSON.stringify(state))}
+  catch(e){
+    if(!saveWarned){saveWarned=true;
+      try{toast('⚠️ Não consegui salvar neste navegador (armazenamento cheio?). Exporta um backup JSON.')}catch(_){}}
+  }
+}
 function char(){return state.chars.find(c=>c.id===state.activeId)||state.chars[0]}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]))}
 function log(t){state.log.unshift({t,when:new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})});
@@ -399,8 +504,8 @@ function periciaById(c,id){return c.pericias.find(p=>p.id===id)||null}
 function passiveBonusFor(c,pericia){
   if(!pericia) return null;
   let bonus=0,altAttr=null,found=false;
-  for(const p of c.passives){
-    if(p.periciaBonus && p.periciaBonus.periciaName.toLowerCase()===pericia.name.toLowerCase()){
+  for(const p of (c.passives||[])){
+    if(p.periciaBonus && typeof p.periciaBonus.periciaName==='string' && p.periciaBonus.periciaName.toLowerCase()===pericia.name.toLowerCase()){
       bonus+=+p.periciaBonus.bonus||0; found=true;
       if(p.periciaBonus.altAttr) altAttr=p.periciaBonus.altAttr;
     }
@@ -409,12 +514,14 @@ function passiveBonusFor(c,pericia){
 }
 function activeBuffTotals(c){
   let hitFlat=0,dmgFlat=0; const hitDice=[],dmgDice=[];
-  for(const b of c.buffs){ if(!b.active) continue;
+  for(const b of (c.buffs||[])){ if(!b.active) continue;
     hitFlat+=+b.hitFlat||0; dmgFlat+=+b.dmgFlat||0;
     if(b.hitDice) hitDice.push(b.hitDice);
     if(b.dmgDice) dmgDice.push(b.dmgDice);
   }
-  return {hitFlat,dmgFlat,hitDice:hitDice.join('+'),dmgDice:dmgDice.join('+')};
+  const joinDice=list=>list.map(f=>String(f).trim()).filter(Boolean)
+    .map((f,i)=>i===0?f:(f[0]==='-'||f[0]==='+'?f:'+'+f)).join('');
+  return {hitFlat,dmgFlat,hitDice:joinDice(hitDice),dmgDice:joinDice(dmgDice)};
 }
 function mpCostText(c,baseCost){
   const base=Math.max(0,+baseCost||0), eco=ecoOf(c), paid=mpCostWithEco(base,eco);
@@ -426,14 +533,27 @@ function mpPaidText(c,baseCost,paid){
   if(!base) return '';
   return eco>0 ? '−'+paid+' MP ('+base+' MP → '+paid+' MP · ECO −'+eco+')' : '−'+paid+' MP';
 }
-function comboResultHtml(title,r,gateMsg,mpCost,c){
-  let h='<b class="result-title">'+esc(title)+'</b>🎲 d20 (<b>'+r.nat+'</b>)';
+function attrValue(c,attr){
+  const v=c&&c.attrs?+c.attrs[attr]:1;
+  return Number.isFinite(v)?Math.max(1,Math.min(20,Math.floor(v))):1;
+}
+function equippedWeapon(c){
+  return (c.weapons||[]).find(w=>w.id===c.equippedWeaponId)||null;
+}
+function diceListHtml(r){
+  return r.rolls.map(v=>v===r.nat
+    ?'<b class="die-best" title="maior dado, é o que vale">'+v+'</b>'
+    :'<span class="die">'+v+'</span>').join(', ');
+}
+function actionResultHtml(title,r,gateMsg,mpCost,c){
+  let h='<b class="result-title">'+esc(title)+'</b>🎲 '+
+    (r.attr?esc(r.attr)+' ':'')+r.diceCount+'d20 ['+diceListHtml(r)+'] → <b>'+r.nat+'</b>';
   if(r.periciaBonus) h+=' + perícia '+r.periciaBonus;
   if(r.buffHitFlat) h+=' + buffs '+(r.buffHitFlat>0?'+':'')+r.buffHitFlat;
   if(r.buffHitDice) h+=' + '+esc(formulaText(r.buffHitDice));
   h+=' = <span class="tot">'+r.hitTotal+'</span>';
   if(gateMsg) h+='<div class="'+(gateMsg.startsWith('✅')?'ok-msg':'warn')+'">'+esc(gateMsg)+'</div>';
-  if(r.isFail) h+='<br><span class="fail">💀 1 NATURAL — falha completa, sem dano.</span>';
+  if(r.isFail) h+='<br><span class="fail">💀 FALHA COMPLETA — maior dado 1, sem dano.</span>';
   else{
     if(r.isCrit) h+='<br><span class="crit">💥 CRÍTICO ('+r.nat+' ≥ '+r.critAt+') — acerto garantido, dano duplicado (dados e bônus)!</span>';
     if(r.damage) h+='<br>💢 Dano: '+esc(formulaText(r.damage))+' = <span class="tot">'+r.damage.total+'</span>';
@@ -531,7 +651,7 @@ function abilityCard(c,a,opts){
     '<span class="grow"><b class="name">'+esc(a.name)+'</b><br>'+tagsHtml(c,a)+'</span></div>';
   const meta=[];
   if(a.kind!=='summon'&&a.formula) meta.push('rolagem '+a.formula);
-  if(a.attr) meta.push('atributo '+a.attr);
+  if(a.attr&&a.kind!=='summon') meta.push('acerto '+attrValue(c,a.attr)+'d20 ('+a.attr+' '+attrValue(c,a.attr)+', vale o maior)');
   const per=periciaById(c,a.periciaId); if(per) meta.push('perícia '+per.name);
   if(a.range) meta.push('alcance '+a.range);
   if(a.duration) meta.push('duração '+a.duration);
@@ -587,44 +707,50 @@ function viewSessao(c){
   if(lastResult.turn) h+='<div class="note">'+esc(lastResult.turn)+'</div>';
   h+='</section>';
 
-  /* combo como construtor em etapas */
-  if(!comboDraft) comboDraft={name:'',actionName:'Ataque',attr:'FOR',periciaId:'',formula:'1d6',mp:0,critAt:20};
-  const cd=comboDraft;
-  const per=periciaById(c,cd.periciaId);
-  const gate=periciaGate(per,cd.attr,passiveBonusFor(c,per));
-  h+='<section class="card"><h2>💥 Combo <span class="mini">acerto + buffs + dano</span></h2>';
-  if(c.combos.length){
-    h+='<div class="section-label">Presets salvos</div><div class="chips">'+
-      c.combos.map(x=>'<button class="chip'+(cd.name===x.name?' on':'')+'" data-act="combo-load" data-id="'+x.id+'">⭐ '+esc(x.name)+'</button>').join('')+'</div>';
+  /* arma equipada */
+  h+='<section class="card"><h2>⚔️ Arma <button class="small-btn primary" data-act="weapon-new">＋ Arma</button></h2>';
+  const weapon=equippedWeapon(c);
+  if(!c.weapons.length){
+    h+='<div class="empty"><span class="empty-icon">⚔️</span>Nenhuma arma cadastrada ainda.<br>'+
+      '<button class="small-btn primary" data-act="weapon-new">＋ Cadastrar arma</button></div>';
+  }else{
+    if(c.weapons.length>1){
+      h+='<div class="section-label">Equipar</div><div class="chips">'+
+        c.weapons.map(w=>'<button class="chip'+(weapon&&w.id===weapon.id?' on':'')+
+          '" data-act="weapon-equip" data-id="'+esc(w.id)+'">'+esc(w.icon)+' '+esc(w.name)+'</button>').join('')+'</div>';
+    }
+    if(weapon){
+      const wper=periciaById(c,weapon.periciaId);
+      const wgate=periciaGate(wper,weapon.attr,passiveBonusFor(c,wper));
+      h+='<div class="entry weapon-entry"><div class="head"><span class="icon-tile">'+esc(weapon.icon)+'</span>'+
+        '<span class="grow"><b class="name">'+esc(weapon.name)+'</b> <span class="tag dano">equipada</span><br>'+
+        '<span class="tag dano">💢 '+esc(weapon.formula)+'</span>'+
+        '<span class="tag sup">🎲 acerto '+attrValue(c,weapon.attr)+'d20 ('+esc(weapon.attr)+' '+attrValue(c,weapon.attr)+', vale o maior)</span>'+
+        (wper?'<span class="tag">perícia '+esc(wper.name)+'</span>':'')+
+        (weapon.critAt<20?'<span class="tag cd">💥 crítico '+weapon.critAt+'–20</span>':'')+
+        (weapon.mp?'<span class="tag custo">'+mpCostText(c,weapon.mp)+'</span>':'')+
+        '</span></div>';
+      if(weapon.desc)h+='<p>'+esc(weapon.desc)+'</p>';
+      if(wper)h+='<div class="'+(wgate.active?'ok-msg':'warn')+'">'+esc(wgate.msg)+'</div>';
+      h+='<button class="big" data-act="weapon-attack">🎲 ATACAR com '+esc(weapon.name)+
+        (weapon.mp?' ('+mpCostText(c,weapon.mp)+')':'')+'</button>'+
+        '<div class="actions"><button class="small-btn" data-act="weapon-edit" data-id="'+esc(weapon.id)+'">✏️ Editar</button>'+
+        '<button class="small-btn danger" data-act="weapon-del" data-id="'+esc(weapon.id)+'">Excluir</button></div>';
+      if(lastResult.weapon)h+='<div class="result">'+lastResult.weapon+'</div>';
+      h+='</div>';
+    }
   }
-  h+='<div class="section-label"><span class="step-num">1</span> Ação</div>'+
-    '<input type="text" id="cbAction" value="'+esc(cd.actionName)+'" placeholder="Ex.: Bater, disparar carta, Toxic Bite...">'+
-    '<label class="f">Atributo da ação</label><div class="chips pick-chips">'+
-    ATTRS.map(([k,n])=>'<button type="button" class="chip'+(cd.attr===k?' on':'')+'" data-act="combo-attr" data-v="'+k+'" title="'+n+'">'+k+'</button>').join('')+
-    '</div><input type="hidden" id="cbAttr" value="'+esc(cd.attr)+'">';
-  h+='<div class="section-label"><span class="step-num">2</span> Perícia <span style="text-transform:none;letter-spacing:0">(só vale se o atributo bater)</span></div>'+
-    '<div class="chips pick-chips"><button type="button" class="chip'+(!cd.periciaId?' on':'')+'" data-act="combo-pericia" data-v="">Nenhuma</button>'+
-    c.pericias.map(p=>'<button type="button" class="chip'+(cd.periciaId===p.id?' on':'')+'" data-act="combo-pericia" data-v="'+p.id+'">'+
-      esc(p.name)+' +'+p.bonus+' <small>('+p.attr+')</small></button>').join('')+
-    '</div><input type="hidden" id="cbPericia" value="'+esc(cd.periciaId||'')+'">';
-  if(per) h+='<div class="'+(gate.active?'ok-msg':'warn')+'">'+esc(gate.msg)+'</div>';
-  h+='<div class="section-label"><span class="step-num">3</span> Dano e custo</div>'+
-    '<div class="grid3"><div><label class="f">💢 Dano</label><input type="text" id="cbFormula" value="'+esc(cd.formula)+'" placeholder="2d4+5"></div>'+
-    '<div><label class="f">🔵 Custo MP</label><input type="number" id="cbMp" min="0" value="'+cd.mp+'" inputmode="numeric"></div>'+
-    '<div><label class="f">💥 Crítico ≥</label><input type="number" id="cbCrit" min="2" max="20" value="'+cd.critAt+'" inputmode="numeric"></div></div>';
-  if(cd.mp) h+='<div class="note">Custo com ECO: <b>'+mpCostText(c,cd.mp)+'</b></div>';
+  h+='</section>';
 
-  h+='<div class="section-label"><span class="step-num">4</span> Buffs ligados</div>';
+  /* buffs liga/desliga (somam no acerto/dano de skill, arma e item) */
+  h+='<section class="card"><h2>✨ Buffs <button class="small-btn primary" data-act="buff-new">＋ Buff</button></h2>';
   if(!c.buffs.length) h+='<div class="empty"><span class="empty-icon">✨</span>Nenhum buff cadastrado ainda.<br>'+
     '<button class="small-btn primary" data-act="buff-new">＋ Criar buff</button></div>';
   for(const b of c.buffs){
     h+='<label class="switch-row'+(b.active?' on':'')+'"><span>'+esc(b.icon||'✨')+' <b>'+esc(b.name)+'</b>'+
       '<span class="sub">'+esc(buffDesc(b))+'</span></span>'+
-      '<input type="checkbox" data-act-change="buff-toggle" data-id="'+b.id+'"'+(b.active?' checked':'')+'></label>';
+      '<input type="checkbox" data-act-change="buff-toggle" data-id="'+esc(b.id)+'"'+(b.active?' checked':'')+'></label>';
   }
-  h+='<button class="big" data-act="combo-roll">🎲 ROLAR COMBO'+(cd.mp?' ('+mpCostText(c,cd.mp)+')':'')+'</button>'+
-    '<div class="btn-row"><button class="big ghost" data-act="combo-save">💾 Salvar como preset</button></div>';
-  if(lastResult.combo) h+='<div class="result">'+lastResult.combo+'</div>';
   h+='</section>';
 
   /* skills usáveis rápidas */
@@ -665,9 +791,11 @@ function viewFicha(c){
     h+='<div class="attr-row"><span class="attr-name"><b>'+k+'</b>'+n+
       '<span class="attr-val">'+c.attrs[k]+'</span></span><span class="dots">'+
       [1,2,3,4,5,6].map(i=>'<button class="'+(i<=c.attrs[k]?'f':'')+'" data-act="attr" data-k="'+k+'" data-v="'+i+'" aria-label="'+n+' '+i+'"></button>').join('')+
+      '<button class="small-btn" data-act="attr-roll" data-k="'+k+'" aria-label="Rolar '+n+'">🎲</button>'+
       '</span></div>';
   }
-  h+='<div class="note">Tocar na bolinha mais alta já preenchida diminui o atributo. A Inteligência define os pontos de perícia (19 + INT).</div></section>';
+  if(lastResult.attr)h+='<div class="result">'+lastResult.attr+'</div>';
+  h+='<div class="note">O atributo diz quantos d20 você rola pra acertar (INT 4 = 4d20, vale o maior). Tocar na bolinha mais alta já preenchida diminui o atributo. A Inteligência define os pontos de perícia (19 + INT).</div></section>';
 
   const pp=periciaPoints(c);
   const ppPct=pp.total?Math.max(0,Math.min(100,100*pp.used/pp.total)):0;
@@ -694,6 +822,30 @@ function viewFicha(c){
       '</span></div>';
   }
   if(lastResult.pericia) h+='<div class="result">'+lastResult.pericia+'</div>';
+  h+='</section>';
+
+  h+='<section class="card"><h2>⚔️ Armas <button class="small-btn primary" data-act="weapon-new">＋ Arma</button></h2>';
+  if(!c.weapons.length) h+='<div class="empty"><span class="empty-icon">⚔️</span>Nenhuma arma cadastrada.<br>'+
+    '<button class="small-btn primary" data-act="weapon-new">＋ Cadastrar arma</button></div>';
+  for(const w of c.weapons){
+    const isEq=c.equippedWeaponId===w.id;
+    const wper=periciaById(c,w.periciaId);
+    h+='<div class="entry"><div class="head"><span class="icon-tile">'+esc(w.icon)+'</span>'+
+      '<span class="grow"><b class="name">'+esc(w.name)+'</b>'+(isEq?' <span class="tag dano">equipada</span>':'')+'<br>'+
+      '<span class="tag dano">💢 '+esc(w.formula)+'</span>'+
+      '<span class="tag sup">🎲 '+attrValue(c,w.attr)+'d20 ('+esc(w.attr)+')</span>'+
+      (wper?'<span class="tag">perícia '+esc(wper.name)+'</span>':'')+
+      (w.critAt<20?'<span class="tag cd">💥 crítico '+w.critAt+'–20</span>':'')+
+      (w.mp?'<span class="tag custo">'+mpCostText(c,w.mp)+'</span>':'')+'</span></div>';
+    if(w.desc)h+='<p>'+esc(w.desc)+'</p>';
+    h+='<div class="actions">'+
+      (isEq?'<button class="small-btn primary" data-act="weapon-attack">🎲 Atacar</button>'
+           :'<button class="small-btn primary" data-act="weapon-equip" data-id="'+esc(w.id)+'">Equipar</button>')+
+      '<button class="small-btn" data-act="weapon-edit" data-id="'+esc(w.id)+'">✏️ Editar</button>'+
+      '<button class="small-btn danger" data-act="weapon-del" data-id="'+esc(w.id)+'">Excluir</button></div>';
+    if(isEq&&lastResult.weapon)h+='<div class="result">'+lastResult.weapon+'</div>';
+    h+='</div>';
+  }
   h+='</section>';
 
   h+='<section class="card"><h2>🎒 Inventário <button class="small-btn primary" data-act="item-new">＋ Item</button></h2>';
@@ -764,7 +916,7 @@ function viewSkills(c){
   h+='</section>';
 
   h+='<section class="card"><h2>✨ Buffs reutilizáveis <button class="small-btn primary" data-act="buff-new">＋ Buff</button></h2>'+
-    '<div class="note">Cadastra uma vez, liga/desliga no combo. Duração desconta ao passar turno. Skill de função Buff também pode gerar um efeito ao usar.</div>';
+    '<div class="note">Cadastra uma vez, liga/desliga na Sessão — buff ligado soma no acerto e no dano de skill, arma e item. Duração desconta ao passar turno. Skill de função Buff também pode gerar um efeito ao usar.</div>';
   if(!c.buffs.length) h+='<div class="empty" style="margin-top:12px"><span class="empty-icon">✨</span>Nenhum buff cadastrado.<br>'+
     '<button class="small-btn primary" data-act="buff-new">＋ Criar buff</button></div>';
   for(const b of c.buffs){
@@ -772,7 +924,7 @@ function viewSkills(c){
       '<span class="grow"><b class="name">'+esc(b.name)+'</b><br>'+
       '<span class="tag '+(b.active?'buff':'')+'">'+(b.active?'🟢 ligado':'⚪ desligado')+'</span>'+
       '<span class="tag">'+esc(buffDesc(b))+'</span></span></div>'+
-      '<label class="switch-row'+(b.active?' on':'')+'" style="margin-top:11px"><span>Ligado no combo</span>'+
+      '<label class="switch-row'+(b.active?' on':'')+'" style="margin-top:11px"><span>Ligado (soma nas ações)</span>'+
       '<input type="checkbox" data-act-change="buff-toggle" data-id="'+b.id+'"'+(b.active?' checked':'')+'></label>'+
       '<div class="actions"><button class="small-btn" data-act="buff-edit" data-id="'+b.id+'">✏️ Editar</button>'+
       '<button class="small-btn danger" data-act="buff-del" data-id="'+b.id+'">Excluir</button></div></div>';
@@ -800,72 +952,79 @@ function viewDados(c){
 }
 
 /* ================= ações de jogo ================= */
-function readComboDraft(){
-  const g=id=>document.getElementById(id);
-  if(!g('cbAction')) return comboDraft;
-  comboDraft={name:comboDraft?comboDraft.name:'',
-    actionName:g('cbAction').value.trim()||'Ataque',
-    attr:g('cbAttr').value, periciaId:g('cbPericia').value,
-    formula:g('cbFormula').value.trim(), mp:Math.max(0,+g('cbMp').value||0),
-    critAt:Math.min(20,Math.max(2,+g('cbCrit').value||20))};
-  return comboDraft;
-}
-function doComboRoll(c){
-  const cd=readComboDraft();
-  if(cd.formula&&!parseFormula(cd.formula)){toast('Fórmula de dano inválida: '+cd.formula);return}
-  const paidMp=spendMp(c,cd.mp); if(paidMp===false) return;
-  const per=periciaById(c,cd.periciaId);
-  const gate=periciaGate(per,cd.attr,passiveBonusFor(c,per));
+function attackWithWeapon(c){
+  const w=equippedWeapon(c);
+  if(!w){toast('Nenhuma arma equipada.');return}
+  if(w.formula&&!parseFormula(w.formula)){toast('Fórmula de dano da arma inválida: '+w.formula);return}
+  const paidMp=spendMp(c,w.mp||0); if(paidMp===false)return;
+  const per=periciaById(c,w.periciaId);
+  const gate=periciaGate(per,w.attr,passiveBonusFor(c,per));
   const bt=activeBuffTotals(c);
-  const r=rollComboCore({critAt:cd.critAt,periciaBonus:gate.bonus,
+  const r=rollActionCore({attr:w.attr,attrValue:attrValue(c,w.attr),
+    critAt:w.critAt||20,periciaBonus:gate.bonus,
     buffHitFlat:bt.hitFlat,buffHitDice:bt.hitDice||null,
-    damageFormula:cd.formula||null,buffDmgFormula:bt.dmgDice||null,buffDmgFlat:bt.dmgFlat});
-  lastResult.combo=comboResultHtml(cd.actionName,r,per?gate.msg:'',{base:cd.mp,paid:paidMp},c);
-  log(c.name+' · '+cd.actionName+': acerto '+r.hitTotal+
+    damageFormula:w.formula||null,buffDmgFormula:bt.dmgDice||null,buffDmgFlat:bt.dmgFlat});
+  lastResult.weapon=actionResultHtml((w.icon||'⚔️')+' '+w.name,r,per?gate.msg:'',
+    {base:w.mp||0,paid:paidMp},c);
+  log(c.name+' · '+w.name+': acerto '+r.hitTotal+
     (r.isCrit?' CRÍTICO':'')+(r.isFail?' FALHA COMPLETA':'')+
     (r.damage?' · dano '+r.damage.total:''));
   render();
 }
 function useAbility(c,a){
   if(a.cooldownLeft>0){toast(a.name+' em cooldown por '+a.cooldownLeft+' rodada(s)');return}
+  /* valida tudo ANTES de gastar MP/cooldown */
+  const isHeal=(a.functions||[]).includes('Heal');
+  if(a.formula&&!parseFormula(a.formula)){toast('Fórmula inválida: '+a.formula);return}
+  for(const e of (a.effects||[]))
+    if(e.formula&&!parseFormula(e.formula)){toast('Fórmula do efeito extra inválida: '+e.formula);return}
+  const bt=activeBuffTotals(c); /* buffs já ligados; o buff gerado por esta skill não entra nela mesma */
   const paidMp=spendMp(c,a.mp||0); if(paidMp===false) return;
   if(a.cooldown) a.cooldownLeft=a.cooldown;
   const parts=[];
-  /* skill de Buff gera/ativa efeito reutilizável */
-  if((a.functions||[]).includes('Buff')&&a.buffEffect&&a.buffEffect.name){
-    let b=c.buffs.find(x=>x.name===a.buffEffect.name);
-    if(!b){b=Object.assign({id:uid(),durationLeft:a.buffEffect.duration||0,active:true},a.buffEffect);c.buffs.push(b)}
-    else{b.active=true; if(b.duration>0)b.durationLeft=b.duration}
-    parts.push('✨ Buff <b>'+esc(b.name)+'</b> ligado'+(b.duration>0?' por '+b.duration+' rodadas':'')+'.');
-  }
+  let hitFailed=false;
   if(a.formula){
-    const per=periciaById(c,a.periciaId);
-    const gate=periciaGate(per,a.attr||'',passiveBonusFor(c,per));
-    const bt=activeBuffTotals(c);
-    const isHeal=(a.functions||[]).includes('Heal');
     if(isHeal){
       const r=rollFormula(a.formula);
       if(r){const before=c.hp;c.hp=Math.min(c.hpMax,c.hp+r.total);
         parts.push('💚 Cura: '+esc(formulaText(r))+' = <span class="tot">'+r.total+'</span> (HP '+before+' → '+c.hp+')');
         log(c.name+' · '+a.name+': curou '+r.total);}
     }else{
-      const r=rollComboCore({critAt:a.critAt||20,periciaBonus:gate.bonus,
+      const per=periciaById(c,a.periciaId);
+      const gate=periciaGate(per,a.attr||'',passiveBonusFor(c,per));
+      const r=rollActionCore({attr:a.attr,attrValue:attrValue(c,a.attr),
+        critAt:a.critAt||20,periciaBonus:gate.bonus,
         buffHitFlat:bt.hitFlat,buffHitDice:bt.hitDice||null,
         damageFormula:a.formula,buffDmgFormula:bt.dmgDice||null,buffDmgFlat:bt.dmgFlat});
-      parts.push(comboResultHtml(a.name,r,per?gate.msg:'',0));
-      log(c.name+' · '+a.name+': acerto '+r.hitTotal+(r.isCrit?' CRÍTICO':'')+(r.isFail?' FALHA':'')+(r.damage?' · dano '+r.damage.total:''));
+      hitFailed=r.isFail;
+      parts.push(actionResultHtml(a.name,r,per?gate.msg:'',0));
+      log(c.name+' · '+a.name+': acerto '+r.hitTotal+(r.isCrit?' CRÍTICO':'')+(r.isFail?' FALHA COMPLETA':'')+(r.damage?' · dano '+r.damage.total:''));
     }
   }
-  for(const e of (a.effects||[])){
+  /* skill de Buff gera/ativa efeito reutilizável (depois da rolagem) */
+  if((a.functions||[]).includes('Buff')&&a.buffEffect&&a.buffEffect.name){
+    let b=c.buffs.find(x=>x.name===a.buffEffect.name);
+    if(!b){b=Object.assign({id:uid(),icon:'✨',durationLeft:a.buffEffect.duration||0,active:true},a.buffEffect);c.buffs.push(b)}
+    else{b.active=true; if(b.duration>0)b.durationLeft=b.duration}
+    parts.push('✨ Buff <b>'+esc(b.name)+'</b> ligado'+(b.duration>0?' por '+b.duration+' rodadas':'')+'.');
+  }
+  if(hitFailed&&(a.effects||[]).length)
+    parts.push('<span class="note">Efeitos extras não aplicaram (falha completa).</span>');
+  else for(const e of (a.effects||[])){
     let line=esc(effectSummary(e));
     if(e.formula&&(e.type==='dot'||e.type==='cura'||e.type==='debuff')){
       const er=rollFormula(e.formula);
-      if(er) line+=' → 🎲 '+esc(formulaText(er))+' = <b>'+er.total+'</b>'+(e.type==='dot'?'/rodada':'');
+      if(er){
+        line+=' → 🎲 '+esc(formulaText(er))+' = <b>'+er.total+'</b>'+(e.type==='dot'?'/rodada':'');
+        if(e.type==='cura'){const before=c.hp;c.hp=Math.min(c.hpMax,c.hp+er.total);
+          line+=' (HP '+before+' → '+c.hp+')'}
+      }
     }
     parts.push(line);
   }
   if(!parts.length) parts.push('▶ <b>'+esc(a.icon||'')+' '+esc(a.name)+'</b> usada.'+(a.duration?' Duração: '+esc(a.duration)+'.':''));
-  if(a.mp) parts.push('<span class="note">'+mpPaidText(c,a.mp,paidMp)+(a.cooldown?' · cooldown '+a.cooldown+' rodadas':'')+'</span>');
+  if(a.mp||a.cooldown) parts.push('<span class="note">'+
+    [a.mp?mpPaidText(c,a.mp,paidMp):'',a.cooldown?'cooldown '+a.cooldown+' rodadas':''].filter(Boolean).join(' · ')+'</span>');
   lastResult['ability:'+a.id]=parts.join('<br>');
   if(!a.formula) log(c.name+' usou '+a.name+(a.mp?' ('+mpPaidText(c,a.mp,paidMp)+')':''));
   render();
@@ -1045,7 +1204,7 @@ function editChar(c,isNew){
       c.eco=ecoOf(c);
       if(!c.name)c.name='Sem nome';
       modalOnClose=null;
-      if(isNew){state.chars.push(c);state.activeId=c.id;comboDraft=null;lastResult={}}
+      if(isNew){state.chars.push(c);state.activeId=c.id;lastResult={}}
       closeForm(); render(); toast(isNew?'Personagem criado!':'Personagem salvo.');
     };
   }
@@ -1182,8 +1341,8 @@ function abilityEditorHtml(c,d){
       '<div class="grid2"><div><label class="f">'+(funcs.includes('Heal')?'Fórmula de cura':'Fórmula de dano / efeito')+' (vazio se não rola)</label>'+
       '<input type="text" name="formula" value="'+esc(d.formula||'')+'" placeholder="3d6, 2d4+5..."></div>'+
       '<div><label class="f">Crítico a partir de (20 = padrão)</label><input type="number" name="critAt" min="2" max="20" value="'+d.critAt+'" inputmode="numeric"></div></div>'+
-      '<label class="f">Atributo da ação</label>'+
-      pickChipsHtml(ATTRS.map(([k,n])=>[k,k]),d.attr,'pick-attr')+
+      '<label class="f">Atributo da ação (define quantos d20 rolam — vale o maior)</label>'+
+      pickChipsHtml(ATTRS.map(([k])=>[k,k+' · '+attrValue(c,k)+'d20']),d.attr,'pick-attr')+
       '<label class="f">Perícia associada (só vale se o atributo bater)</label><select name="periciaId">'+
       periciaOptions(c).map(([v,n])=>'<option value="'+esc(v)+'"'+(String(d.periciaId)===String(v)?' selected':'')+'>'+esc(n)+'</option>').join('')+
       '</select>';
@@ -1459,7 +1618,7 @@ function editBuff(c,b){
       '<label class="f">Nome</label><input type="text" name="name" value="'+esc(d.name)+'" placeholder="Ex.: Bênção">'+
       '<label class="f">Ícone</label>'+iconGridHtml(BUFF_ICONS,d.icon,'pick-icon')+
       '<input type="text" name="iconCustom" value="'+esc(d.iconCustom||'')+'" placeholder="…ou digita outro emoji aqui" maxlength="8"></section>'+
-    '<section class="form-section"><h3>🎯 Efeito no combo</h3>'+
+    '<section class="form-section"><h3>🎯 Efeito nas ações</h3>'+
       '<div class="grid2"><div><label class="f">Bônus fixo no acerto</label><input type="number" name="hitFlat" value="'+esc(d.hitFlat)+'" inputmode="numeric"></div>'+
       '<div><label class="f">Dado extra no acerto</label><input type="text" name="hitDice" value="'+esc(d.hitDice||'')+'" placeholder="1d4"></div>'+
       '<div><label class="f">Bônus fixo no dano</label><input type="number" name="dmgFlat" value="'+esc(d.dmgFlat)+'" inputmode="numeric"></div>'+
@@ -1542,8 +1701,8 @@ function editItem(c,it){
       '<div><label class="f">🔵 Custo MP</label><input type="number" name="mp" min="0" value="'+esc(d.mp)+'" inputmode="numeric"></div>'+
       '<div><label class="f">💥 Crítico ≥</label><input type="number" name="critAt" min="2" max="20" value="'+esc(d.critAt||20)+'" inputmode="numeric"></div></div>'+
       '<div class="note">'+(d.mp?'Custo pra você: <b>'+mpCostText(c,d.mp)+'</b>':'Sem custo de MP.')+'</div>'+
-      '<label class="f">Atributo da ação</label>'+
-      pickChipsHtml(ATTRS.map(([k])=>[k,k]),d.attr,'pick-attr')+
+      '<label class="f">Atributo da ação (define quantos d20 rolam — vale o maior)</label>'+
+      pickChipsHtml(ATTRS.map(([k])=>[k,k+' · '+attrValue(c,k)+'d20']),d.attr,'pick-attr')+
       '<label class="f">Perícia associada (só vale se o atributo bater)</label><select name="periciaId">'+
       periciaOptions(c).map(([v,n])=>'<option value="'+esc(v)+'"'+(String(d.periciaId)===String(v)?' selected':'')+'>'+esc(n)+'</option>').join('')+
       '</select></section>'+
@@ -1581,6 +1740,88 @@ function editItem(c,it){
   if(first)setTimeout(()=>first.focus(),60);
 }
 
+function editWeapon(c,w){
+  const isNew=!w;
+  const orig=w;
+  const d=w?Object.assign({},w)
+    :{id:uid(),name:'',icon:'⚔️',formula:'1d6',mp:0,attr:'FOR',periciaId:'',critAt:20,desc:''};
+  if(!d.icon)d.icon='⚔️';
+  d.iconCustom='';
+  const form=document.getElementById('modalForm');
+  function preview(){
+    const icon=(d.iconCustom&&d.iconCustom.trim())||d.icon;
+    const per=periciaById(c,d.periciaId);
+    let tags='<span class="tag dano">💢 '+esc(d.formula||'—')+'</span>'+
+      '<span class="tag sup">🎲 acerto '+attrValue(c,d.attr)+'d20 ('+esc(d.attr)+' '+attrValue(c,d.attr)+', vale o maior)</span>';
+    if(per)tags+='<span class="tag">perícia '+esc(per.name)+'</span>';
+    if(d.critAt<20)tags+='<span class="tag cd">💥 crítico '+d.critAt+'–20</span>';
+    if(d.mp)tags+='<span class="tag custo">'+mpCostText(c,d.mp)+'</span>';
+    return '<div class="entry preview-entry"><div class="head"><span class="icon-tile">'+esc(icon)+'</span>'+
+      '<span class="grow"><b class="name">'+esc(d.name||'Nova arma')+'</b><br>'+tags+'</span></div>'+
+      (d.desc?'<p>'+esc(d.desc)+'</p>':'')+'</div>';
+  }
+  function read(){
+    const v=n=>fieldVal(form,n);
+    if(v('name')!==undefined)d.name=v('name').trim();
+    if(v('iconCustom')!==undefined)d.iconCustom=v('iconCustom');
+    if(v('formula')!==undefined)d.formula=v('formula').trim();
+    if(v('mp')!==undefined)d.mp=Math.max(0,fieldNum(form,'mp',0));
+    if(v('periciaId')!==undefined)d.periciaId=v('periciaId');
+    if(v('critAt')!==undefined)d.critAt=Math.min(20,Math.max(2,fieldNum(form,'critAt',20)));
+    if(v('desc')!==undefined)d.desc=v('desc').trim();
+  }
+  function body(){
+    return '<div id="wpPreview">'+preview()+'</div>'+
+    '<section class="form-section"><h3>🪪 Identidade</h3>'+
+      '<label class="f">Nome da arma</label><input type="text" name="name" value="'+esc(d.name)+'" placeholder="Ex.: Espada longa, Arco élfico, Orbe...">'+
+      '<label class="f">Ícone</label>'+iconGridHtml(WEAPON_ICONS,d.icon,'pick-icon')+
+      '<input type="text" name="iconCustom" value="'+esc(d.iconCustom||'')+'" placeholder="…ou digita outro emoji aqui" maxlength="8"></section>'+
+    '<section class="form-section"><h3>⚔️ Ataque</h3>'+
+      '<div class="grid3"><div><label class="f">💢 Fórmula de dano</label><input type="text" name="formula" value="'+esc(d.formula||'')+'" placeholder="1d8+2"></div>'+
+      '<div><label class="f">🔵 Custo MP (0 = nenhum)</label><input type="number" name="mp" min="0" value="'+esc(d.mp)+'" inputmode="numeric"></div>'+
+      '<div><label class="f">💥 Crítico ≥</label><input type="number" name="critAt" min="2" max="20" value="'+esc(d.critAt||20)+'" inputmode="numeric"></div></div>'+
+      '<div class="note">'+(d.mp?'Custo pra você: <b>'+mpCostText(c,d.mp)+'</b>':'Sem custo de MP.')+'</div>'+
+      '<label class="f">Atributo do ataque (define quantos d20 rolam)</label>'+
+      pickChipsHtml(ATTRS.map(([k])=>[k,k+' · '+attrValue(c,k)+'d20']),d.attr,'pick-attr')+
+      '<label class="f">Perícia associada (só vale se o atributo bater)</label><select name="periciaId">'+
+      periciaOptions(c).map(([v,n])=>'<option value="'+esc(v)+'"'+(String(d.periciaId)===String(v)?' selected':'')+'>'+esc(n)+'</option>').join('')+
+      '</select></section>'+
+    '<section class="form-section"><h3>📝 Descrição / efeitos</h3>'+
+      '<textarea name="desc" placeholder="Efeitos especiais, encantamentos...">'+esc(d.desc||'')+'</textarea></section>';
+  }
+  function paint(){
+    modalShell(isNew?'Nova arma':'Editar arma',body(),
+      isNew?{}:{onDelete:()=>confirmModal('Excluir arma',
+        'Excluir a arma '+d.name+' de vez?','Excluir',()=>{
+          c.weapons=c.weapons.filter(x=>x.id!==d.id);
+          if(c.equippedWeaponId===d.id)c.equippedWeaponId=c.weapons.length?c.weapons[0].id:'';
+          lastResult.weapon='';render();},
+        ()=>editWeapon(c,orig))});
+  }
+  paint();
+  form.oninput=()=>{read();const pv=document.getElementById('wpPreview');if(pv)pv.innerHTML=preview()};
+  form.onclick=e=>{
+    const btn=e.target.closest('button'); if(!btn)return;
+    read();
+    if(btn.dataset.pickIcon){d.icon=btn.dataset.pickIcon;d.iconCustom='';paint()}
+    else if(btn.dataset.pickAttr){d.attr=btn.dataset.pickAttr;paint()}
+  };
+  form.onsubmit=e=>{
+    e.preventDefault(); read();
+    if(!d.name){toast('Dá um nome pra arma.');return}
+    if(!d.formula||!parseFormula(d.formula)){toast('Fórmula de dano inválida: '+(d.formula||'(vazia)'));return}
+    const saved=normalizeWeapon({id:d.id,name:d.name,
+      icon:(d.iconCustom&&d.iconCustom.trim())||d.icon,formula:d.formula,mp:d.mp,
+      attr:d.attr,periciaId:d.periciaId,critAt:d.critAt,desc:d.desc});
+    if(isNew){c.weapons.push(saved);c.equippedWeaponId=saved.id;}
+    else{const i=c.weapons.findIndex(x=>x.id===saved.id);
+      if(i>=0)c.weapons[i]=saved; else c.weapons.push(saved);}
+    closeForm();render();toast(isNew?'Arma cadastrada e equipada!':'Arma salva!');
+  };
+  const first=form.querySelector('input[name="name"]');
+  if(first)setTimeout(()=>first.focus(),60);
+}
+
 /* ================= ligação dos botões ================= */
 function bindView(c){
   const app=document.getElementById('app');
@@ -1590,30 +1831,29 @@ function bindView(c){
   app.querySelectorAll('[data-act-change]').forEach(el=>{
     el.onchange=()=>handleChange(c,el.dataset,el);
   });
-  ['cbAction','cbAttr','cbPericia','cbFormula','cbMp','cbCrit'].forEach(id=>{
-    const el=document.getElementById(id);
-    if(el) el.onchange=()=>{readComboDraft();render()};
-  });
   const ff=document.getElementById('freeFormula');
   if(ff) ff.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();rollFree(c,ff.value)}};
   const imp=document.getElementById('importFile');
   if(imp) imp.onchange=()=>{
     const file=imp.files[0]; if(!file)return;
     file.text().then(txt=>{
-      try{
-        const data=JSON.parse(txt);
-        const chars=Array.isArray(data)?data:data.chars;
-        if(!Array.isArray(chars)||!chars.length||!chars[0].name) throw new Error('formato');
-        confirmModal('Importar backup',
-          'Importar '+chars.length+' personagem(ns)? Isso substitui os atuais neste navegador.',
-          'Importar',()=>{
-            chars.forEach(normalizeChar);
-            state={chars,activeId:(data.activeId&&chars.some(x=>x.id===data.activeId))?data.activeId:chars[0].id,
-              log:Array.isArray(data.log)?data.log:[]};
-            comboDraft=null;lastResult={};render();toast('Backup importado!');
-          });
-      }catch(e){toast('Arquivo inválido. Tem que ser o JSON exportado daqui.')}
-    });
+      let data;
+      try{data=JSON.parse(txt)}
+      catch(e){toast('Arquivo inválido. Tem que ser o JSON exportado daqui.');return}
+      const chars=Array.isArray(data)?data:(data&&data.chars);
+      if(!Array.isArray(chars)||!chars.some(x=>x&&typeof x==='object')){
+        toast('Arquivo inválido. Tem que ser o JSON exportado daqui.');return}
+      confirmModal('Importar backup',
+        'Importar '+chars.filter(x=>x&&typeof x==='object').length+
+        ' personagem(ns)? Isso substitui os atuais neste navegador.',
+        'Importar',()=>{
+          const imported=normalizeState({chars,
+            activeId:data&&data.activeId,log:data&&data.log});
+          if(!imported){toast('Arquivo inválido. Tem que ser o JSON exportado daqui.');return}
+          state=imported;lastResult={};render();toast('Backup importado!');
+        });
+    }).catch(()=>toast('Não consegui ler o arquivo.'));
+    imp.value='';
   };
 }
 function handleChange(c,ds,el){
@@ -1635,53 +1875,17 @@ function handleAction(c,ds,el){
   if(a==='rest'){const k=ds.k;c[k]=k==='hp'?c.hpMax:c.mpMax;
     log(c.name+' descansou: '+k.toUpperCase()+' cheio');render();return}
   if(a==='pass-turn'){passTurn(c);return}
-  if(a==='combo-attr'){readComboDraft();comboDraft.attr=ds.v;render();return}
-  if(a==='combo-pericia'){readComboDraft();comboDraft.periciaId=ds.v;render();return}
-  if(a==='combo-roll'){doComboRoll(c);return}
-  if(a==='combo-load'){
-    const x=c.combos.find(y=>y.id===ds.id); if(!x)return;
-    comboDraft={name:x.name,actionName:x.actionName,attr:x.attr,periciaId:x.periciaId,
-      formula:x.formula,mp:x.mp,critAt:x.critAt};
-    c.buffs.forEach(b=>b.active=(x.buffIds||[]).includes(b.id));
-    render();return;
-  }
-  if(a==='combo-save'){
-    const cd=readComboDraft();
-    const per=periciaById(c,cd.periciaId);
-    const gate=periciaGate(per,cd.attr,passiveBonusFor(c,per));
-    const activeBuffs=c.buffs.filter(b=>b.active);
-    const form=modalShell('Salvar preset de combo',
-      '<div class="entry preview-entry"><div class="head"><span class="icon-tile">💥</span>'+
-      '<span class="grow"><b class="name">'+esc(cd.actionName)+'</b><br>'+
-      '<span class="tag dano">🎲 d20'+(gate.bonus?' + '+gate.bonus+' perícia':'')+' · dano '+esc(cd.formula||'—')+'</span>'+
-      '<span class="tag sup">'+esc(cd.attr)+(per?' · '+esc(per.name):'')+'</span>'+
-      (cd.mp?'<span class="tag custo">'+mpCostText(c,cd.mp)+'</span>':'')+
-      (cd.critAt<20?'<span class="tag cd">💥 crítico '+cd.critAt+'–20</span>':'')+
-      '</span></div>'+
-      (per?'<div class="'+(gate.active?'ok-msg':'warn')+'">'+esc(gate.msg)+'</div>':'')+
-      '<p>'+(activeBuffs.length
-        ?'Buffs ligados: '+activeBuffs.map(b=>esc((b.icon||'✨')+' '+b.name)).join(', ')
-        :'Nenhum buff ligado.')+'</p></div>'+
-      '<section class="form-section"><h3>⭐ Nome do preset</h3>'+
-      '<input type="text" name="name" value="'+esc(cd.name||cd.actionName)+'" placeholder="Ex.: Baralho Encantado">'+
-      '<div class="note">Salvar com o nome de um preset existente substitui ele.</div></section>',
-      {saveLabel:'Salvar preset'});
-    form.oninput=null; form.onclick=null;
-    form.onsubmit=e=>{
-      e.preventDefault();
-      const name=(fieldVal(form,'name')||'').trim();
-      if(!name){toast('Dá um nome pro preset.');return}
-      const preset={id:uid(),name,actionName:cd.actionName,attr:cd.attr,
-        periciaId:cd.periciaId,formula:cd.formula,mp:cd.mp,critAt:cd.critAt,
-        buffIds:activeBuffs.map(b=>b.id)};
-      const old=c.combos.findIndex(x=>x.name.toLowerCase()===name.toLowerCase());
-      if(old>=0)c.combos[old]=preset; else c.combos.push(preset);
-      comboDraft.name=name; closeForm(); render(); toast('Preset salvo!');
-    };
-    const first=form.querySelector('input[name="name"]');
-    if(first)setTimeout(()=>{first.focus();first.select()},60);
-    return;
-  }
+  if(a==='weapon-attack'){attackWithWeapon(c);return}
+  if(a==='weapon-equip'){
+    if(c.weapons.some(w=>w.id===ds.id)){c.equippedWeaponId=ds.id;lastResult.weapon='';render()}
+    return}
+  if(a==='weapon-new'){editWeapon(c,null);return}
+  if(a==='weapon-edit'){editWeapon(c,c.weapons.find(y=>y.id===ds.id));return}
+  if(a==='weapon-del'){const x=c.weapons.find(y=>y.id===ds.id);
+    if(x)confirmModal('Excluir arma','Excluir a arma '+x.name+' de vez?','Excluir',()=>{
+      c.weapons=c.weapons.filter(y=>y.id!==ds.id);
+      if(c.equippedWeaponId===ds.id)c.equippedWeaponId=c.weapons.length?c.weapons[0].id:'';
+      lastResult.weapon='';render();});return}
   if(a==='ability-use'){const x=c.abilities.find(y=>y.id===ds.id);if(x)useAbility(c,x);return}
   if(a==='ability-new'){editAbility(c,null);return}
   if(a==='ability-edit'){editAbility(c,c.abilities.find(y=>y.id===ds.id));return}
@@ -1750,16 +1954,18 @@ function handleAction(c,ds,el){
       c.items=c.items.filter(y=>y.id!==ds.id);render();});return}
   if(a==='item-use'){
     const it=c.items.find(y=>y.id===ds.id); if(!it)return;
+    if(it.formula&&!parseFormula(it.formula)){toast('Fórmula do item inválida: '+it.formula);return}
     const paidMp=spendMp(c,it.mp||0); if(paidMp===false)return;
     if(it.formula){
       const per=periciaById(c,it.periciaId);
       const gate=periciaGate(per,it.attr||'',passiveBonusFor(c,per));
       const bt=activeBuffTotals(c);
-      const r=rollComboCore({critAt:it.critAt||20,periciaBonus:gate.bonus,
+      const r=rollActionCore({attr:it.attr,attrValue:attrValue(c,it.attr),
+        critAt:it.critAt||20,periciaBonus:gate.bonus,
         buffHitFlat:bt.hitFlat,buffHitDice:bt.hitDice||null,
         damageFormula:it.formula,buffDmgFormula:bt.dmgDice||null,buffDmgFlat:bt.dmgFlat});
-      lastResult['item:'+it.id]=comboResultHtml(it.name,r,per?gate.msg:'',{base:it.mp,paid:paidMp},c);
-      log(c.name+' · '+it.name+': acerto '+r.hitTotal+(r.isCrit?' CRÍTICO':'')+(r.isFail?' FALHA':'')+(r.damage?' · dano '+r.damage.total:''));
+      lastResult['item:'+it.id]=actionResultHtml(it.name,r,per?gate.msg:'',{base:it.mp,paid:paidMp},c);
+      log(c.name+' · '+it.name+': acerto '+r.hitTotal+(r.isCrit?' CRÍTICO':'')+(r.isFail?' FALHA COMPLETA':'')+(r.damage?' · dano '+r.damage.total:''));
     }else{
       lastResult['item:'+it.id]='▶ <b>'+esc(it.name)+'</b> usado.'+(it.mp?' '+mpPaidText(c,it.mp,paidMp):'');
       log(c.name+' usou '+it.name);
@@ -1782,13 +1988,27 @@ function handleAction(c,ds,el){
   if(a==='pericia-roll'){
     const p=c.pericias.find(y=>y.id===ds.id); if(!p)return;
     const pb=passiveBonusFor(c,p);
+    const useAttr=(pb&&pb.altAttr)?pb.altAttr:p.attr;
     const bonus=p.bonus+(pb?pb.bonus:0);
-    const nat=d(20), total=nat+bonus;
-    lastResult.pericia='<b class="result-title">🎲 '+esc(p.name)+'</b> ('+p.attr+') d20 (<b>'+nat+'</b>) + '+bonus+
-      ' = <span class="tot">'+total+'</span>'+
-      (nat===20?'<br><span class="crit">💥 20 NATURAL — crítico, acerto garantido!</span>':'')+
-      (nat===1?'<br><span class="fail">💀 1 NATURAL — falha completa!</span>':'');
-    log(c.name+' · '+p.name+': '+total+(nat===20?' CRÍTICO':nat===1?' FALHA':''));
+    const r=rollActionCore({attr:useAttr,attrValue:attrValue(c,useAttr),
+      critAt:20,periciaBonus:bonus});
+    lastResult.pericia='<b class="result-title">🎲 '+esc(p.name)+'</b> '+
+      esc(useAttr)+' '+r.diceCount+'d20 ['+diceListHtml(r)+'] → <b>'+r.nat+'</b> + '+bonus+
+      ' = <span class="tot">'+r.hitTotal+'</span>'+
+      (pb&&pb.altAttr?'<div class="note">usando '+esc(useAttr)+' pela passiva (perícia é '+esc(p.attr)+')</div>':'')+
+      (r.isCrit?'<br><span class="crit">💥 CRÍTICO — maior dado '+r.nat+', acerto garantido!</span>':'')+
+      (r.isFail?'<br><span class="fail">💀 FALHA COMPLETA — maior dado 1!</span>':'');
+    log(c.name+' · '+p.name+': '+r.hitTotal+(r.isCrit?' CRÍTICO':r.isFail?' FALHA COMPLETA':''));
+    render();return;
+  }
+  if(a==='attr-roll'){
+    const k=ds.k, found=ATTRS.find(([x])=>x===k); if(!found)return;
+    const r=rollActionCore({attr:k,attrValue:attrValue(c,k),critAt:20});
+    lastResult.attr='<b class="result-title">🎲 '+esc(found[1])+' ('+k+' '+r.diceCount+')</b> '+
+      r.diceCount+'d20 ['+diceListHtml(r)+'] → maior <span class="tot">'+r.nat+'</span>'+
+      (r.isCrit?'<br><span class="crit">💥 CRÍTICO — maior dado '+r.nat+'!</span>':'')+
+      (r.isFail?'<br><span class="fail">💀 FALHA COMPLETA — maior dado 1!</span>':'');
+    log(c.name+' · '+found[1]+': maior dado '+r.nat+(r.isCrit?' CRÍTICO':r.isFail?' FALHA COMPLETA':''));
     render();return;
   }
   if(a==='attr'){
@@ -1804,7 +2024,7 @@ function handleAction(c,ds,el){
       'Excluir '+c.name+' de vez? Skills, passivas e inventário dele somem junto.',
       'Excluir',()=>{
         state.chars=state.chars.filter(x=>x.id!==c.id);
-        state.activeId=state.chars[0].id;comboDraft=null;lastResult={};render();
+        state.activeId=state.chars[0].id;lastResult={};render();
       });return;
   }
   if(a==='filter-nature'){skillFilter.nature=ds.v;render();return}
@@ -1812,11 +2032,13 @@ function handleAction(c,ds,el){
   if(a==='free-roll'){rollFree(c,document.getElementById('freeFormula').value);return}
   if(a==='free-chip'){rollFree(c,ds.v);return}
   if(a==='export'){
+    normalizeState(state);
     const blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'});
     const link=document.createElement('a');
     link.href=URL.createObjectURL(blob);
     link.download='rpg-backup.json';
-    link.click(); URL.revokeObjectURL(link.href);
+    document.body.appendChild(link); link.click(); link.remove();
+    setTimeout(()=>URL.revokeObjectURL(link.href),4000);
     toast('Backup exportado!');return;
   }
   if(a==='import'){document.getElementById('importFile').click();return}
@@ -1826,7 +2048,7 @@ function handleAction(c,ds,el){
 if(typeof document!=='undefined'){
   state=loadState();
   document.getElementById('charSelect').onchange=e=>{
-    state.activeId=e.target.value;comboDraft=null;lastResult={};render();
+    state.activeId=e.target.value;lastResult={};render();
   };
   document.getElementById('btnNewChar').onclick=()=>editChar(blankChar(),true);
   document.getElementById('btnEditChar').onclick=()=>editChar(char(),false);
@@ -1857,8 +2079,16 @@ if(typeof module!=='undefined' && module.exports){
   module.exports.editPassive=editPassive;
   module.exports.editBuff=editBuff;
   module.exports.editItem=editItem;
+  module.exports.editWeapon=editWeapon;
+  module.exports.normalizeWeapon=normalizeWeapon;
+  module.exports.normalizeState=normalizeState;
+  module.exports.attrValue=attrValue;
+  module.exports.equippedWeapon=equippedWeapon;
+  module.exports.actionResultHtml=actionResultHtml;
+  module.exports.attackWithWeapon=attackWithWeapon;
+  module.exports.useAbility=useAbility;
   module.exports.confirmModal=confirmModal;
   module.exports.closeForm=closeForm;
   module.exports.handleAction=handleAction;
-  module.exports.setStateForTest=(st,lr)=>{state=st;lastResult=lr||{};comboDraft=null};
+  module.exports.setStateForTest=(st,lr)=>{state=normalizeState(st)||st;lastResult=lr||{}};
 }
