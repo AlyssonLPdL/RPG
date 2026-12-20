@@ -116,6 +116,130 @@ function rollSummonsCore(cfg, rng){
   }
   return results;
 }
+/* Fórmula de acerto do summon: o termo d20 diz quantos ataques cada minion
+   faz (2d20+2 = dois ataques, cada um com seu crítico); o bônus fixo vale
+   pra cada ataque; dados extras (ex.: 1d20+1d4) rolam por ataque também. */
+function parseHitFormula(str){
+  const terms=parseFormula(str);
+  if(!terms) return null;
+  let attacks=0, bonus=0; const extra=[];
+  for(const t of terms){
+    if(t.type==='dice'&&t.sides===20){
+      if(t.q<1) return null;
+      attacks+=t.q;
+    }else if(t.type==='flat'){ bonus+=t.value; }
+    else extra.push(t);
+  }
+  if(attacks<1||attacks>20) return null;
+  const extraFormula=extra.map(t=>t.type==='dice'
+    ? (t.q<0?'-':'+')+Math.abs(t.q)+'d'+t.sides
+    : (t.value<0?'-':'+')+Math.abs(t.value)).join('').replace(/^\+/,'');
+  return {attacks,bonus,extraFormula};
+}
+/* Summons de verdade: cada minion rola pela fórmula de acerto configurada;
+   cada d20 é um ataque com crítico/falha próprios e dano duplicado no crítico. */
+function rollSummonAttacksCore(cfg,rng){
+  const hit=parseHitFormula(cfg.hitFormula)||{attacks:1,bonus:cfg.hitBonus||0,extraFormula:''};
+  const critAt=cfg.critAt||20;
+  const results=[];
+  for(let i=0;i<cfg.count;i++){
+    const attacks=[]; let damageTotal=0;
+    for(let k=0;k<hit.attacks;k++){
+      const nat=d(20,rng);
+      const isFail=nat===1;
+      const isCrit=!isFail&&nat>=critAt;
+      let extraTotal=0, extraRoll=null;
+      if(hit.extraFormula){
+        extraRoll=rollFormula(hit.extraFormula,{rng});
+        if(extraRoll) extraTotal=extraRoll.total;
+      }
+      const hitTotal=nat+hit.bonus+extraTotal;
+      let damage=null;
+      if(!isFail&&cfg.damageFormula){
+        damage=rollFormula(cfg.damageFormula,{crit:isCrit,rng});
+        if(damage) damageTotal+=damage.total;
+      }
+      attacks.push({nat,bonus:hit.bonus,extraRoll,hitTotal,critAt,isFail,isCrit,damage});
+    }
+    results.push({attacks,damageTotal});
+  }
+  return results;
+}
+/* Efeitos extras combináveis (ex.: Toxic Bite = dano + veneno contínuo). */
+const EFFECT_TYPES=[
+  ['dot','☠️ Dano contínuo'],['debuff','📉 Debuff'],['buff','✨ Buff'],
+  ['cura','💚 Cura'],['condicao','🕸️ Condição']
+];
+function effectTypeLabel(type){
+  const f=EFFECT_TYPES.find(([k])=>k===type);
+  return f?f[1]:'Efeito';
+}
+function normalizeEffect(e){
+  if(!e||typeof e!=='object') return null;
+  const type=EFFECT_TYPES.some(([k])=>k===e.type)?e.type:'condicao';
+  return {id:e.id||uid(),type,
+    name:typeof e.name==='string'?e.name:'',
+    formula:typeof e.formula==='string'?e.formula:'',
+    duration:Number.isFinite(+e.duration)&&+e.duration>0?+e.duration:0,
+    dt:typeof e.dt==='string'?e.dt:'',
+    text:typeof e.text==='string'?e.text:''};
+}
+function effectSummary(e){
+  const parts=[effectTypeLabel(e.type)+(e.name?' · '+e.name:'')];
+  if(e.formula) parts.push(e.formula+(e.type==='dot'?'/rodada':''));
+  if(e.duration>0) parts.push(e.duration+' rodada'+(e.duration>1?'s':''));
+  if(e.dt) parts.push(e.dt);
+  if(e.text) parts.push(e.text);
+  return parts.join(' · ');
+}
+const SUMMON_ICONS=['🕷️','🌱','🐺','💀','🦇','🐍','🔥','❄️','⚡','🐙','🦂','👻','🐉','🪴','🐗','🦅'];
+const SKILL_ICONS=['✨','🔥','💧','🌿','🕷️','🐺','💀','🛡️','💚','☠️','🌀','⚔️','🏹','❄️','⚡','🎭','🌙','☀️','🩸','🧊','🌪️','🔮','👁️','🕸️'];
+function defaultSkillIcon(a){
+  if(a&&a.icon) return a.icon;
+  const el=String((a&&a.element)||'').toLowerCase();
+  if(/planta|natureza|floresta/.test(el)) return '🌱';
+  if(/fogo/.test(el)) return '🔥';
+  if(/gelo|frio/.test(el)) return '❄️';
+  if(/ilus/.test(el)) return '🎭';
+  if(/veneno|tóx|tox/.test(el)) return '☠️';
+  if(a&&a.kind==='summon') return '🐺';
+  return a&&a.nature==='fisica'?'⚔️':'✨';
+}
+/* Migração defensiva de skill antiga/importada: preenche ícone, efeitos e o
+   summon flexível sem perder nada. Summon antigo sem fórmula de acerto ganha
+   1d20 + bônus que já existia. */
+function normalizeAbility(a){
+  if(!a||typeof a!=='object') return a;
+  if(!a.id) a.id=uid();
+  a.kind=a.kind==='summon'?'summon':'skill';
+  a.nature=a.nature==='fisica'?'fisica':'magica';
+  a.functions=Array.isArray(a.functions)?a.functions:[];
+  a.icon=defaultSkillIcon(a);
+  a.effects=(Array.isArray(a.effects)?a.effects:[]).map(normalizeEffect).filter(Boolean);
+  a.critAt=Math.min(20,Math.max(2,+a.critAt||20));
+  if(a.kind==='summon'||a.summon){
+    const s=(a.summon&&typeof a.summon==='object')?a.summon:{};
+    const legacyBonus=Number.isFinite(+s.hitBonus)?+s.hitBonus:0;
+    s.icon=s.icon||a.icon||'🐺';
+    s.minionName=typeof s.minionName==='string'&&s.minionName?s.minionName:(a.name||'Minion');
+    s.max=Math.max(1,+s.max||1);
+    s.hpMax=Math.max(1,+s.hpMax||1);
+    s.hitBonus=legacyBonus;
+    if(!s.hitFormula||!parseHitFormula(s.hitFormula))
+      s.hitFormula='1d20'+(legacyBonus>0?'+'+legacyBonus:legacyBonus<0?String(legacyBonus):'');
+    s.damageFormula=typeof s.damageFormula==='string'&&s.damageFormula?s.damageFormula:'1d6';
+    s.critAt=Math.min(20,Math.max(2,+s.critAt||a.critAt||20));
+    s.duration=Number.isFinite(+s.duration)&&+s.duration>0?+s.duration:0;
+    s.special=typeof s.special==='string'?s.special:'';
+    s.inField=(Array.isArray(s.inField)?s.inField:[]).slice(0,s.max).map(m=>({
+      hp:Math.max(0,+((m&&m.hp))||s.hpMax),
+      hpMax:Math.max(1,+((m&&m.hpMax))||s.hpMax),
+      roundsLeft:m&&Number.isFinite(+m.roundsLeft)?+m.roundsLeft:null
+    }));
+    a.summon=s;
+  }
+  return a;
+}
 /* Perícias são FIXAS: mesma lista, mesma ordem, nome e atributo travados
    pra todo personagem. Só o bônus muda por personagem. */
 const FIXED_PERICIAS=[
@@ -175,7 +299,7 @@ function mpCostWithEco(cost,eco){
   return Math.max(0,base-discount);
 }
 if(typeof module!=='undefined' && module.exports){
-  module.exports={parseFormula,rollFormula,formulaText,periciaGate,rollComboCore,rollSummonsCore,ecoOf,mpCostWithEco,FIXED_PERICIAS,fixedPericias,normalizePericias,PERICIA_POINTS_BASE,PERICIA_BONUS_MAX,periciaPoints,canIncreasePericia,canDecreasePericia};
+  module.exports={parseFormula,rollFormula,formulaText,periciaGate,rollComboCore,rollSummonsCore,parseHitFormula,rollSummonAttacksCore,EFFECT_TYPES,effectTypeLabel,normalizeEffect,effectSummary,SUMMON_ICONS,SKILL_ICONS,defaultSkillIcon,normalizeAbility,ecoOf,mpCostWithEco,FIXED_PERICIAS,fixedPericias,normalizePericias,PERICIA_POINTS_BASE,PERICIA_BONUS_MAX,periciaPoints,canIncreasePericia,canDecreasePericia};
 }
 
 /* ================= dados / estado ================= */
@@ -199,16 +323,16 @@ function zoriel(){
     Furtividade:3,'Percepção':2,'Persuasão':2});
   const arcano=c.pericias.find(p=>p.name==='Arcano');
   c.abilities=[
-    {id:uid(),name:'Canhão de Sementes',kind:'summon',nature:'magica',element:'Planta',
+    {id:uid(),name:'Canhão de Sementes',icon:'🌱',kind:'summon',nature:'magica',element:'Planta',
      functions:['Dano','Suporte'],mp:6,range:'Local',duration:'—',cooldown:0,cooldownLeft:0,
      formula:'',attr:'INT',periciaId:arcano.id,critAt:20,
      desc:'O elfo cria uma planta no local. Ela dispara contra inimigos selecionados, causando 2d4 de dano por disparo. Cada planta possui 6 HP e pode causar dano crítico. Até 3 plantas ativas ao mesmo tempo.',
-     summon:{max:3,hpMax:6,hitBonus:5,damageFormula:'2d4',inField:[]}},
-    {id:uid(),name:'Disfarçar Aparência',kind:'skill',nature:'magica',element:'Ilusão',
+     effects:[],summon:{icon:'🌱',minionName:'Planta',max:3,hpMax:6,hitBonus:5,hitFormula:'1d20+5',damageFormula:'2d4',critAt:20,duration:0,special:'',inField:[]}},
+    {id:uid(),name:'Disfarçar Aparência',icon:'🎭',kind:'skill',nature:'magica',element:'Ilusão',
      functions:['Buff','Suporte','Utilidade'],mp:4,range:'Toque',duration:'3 rodadas',cooldown:0,cooldownLeft:0,
      formula:'',attr:'INT',periciaId:arcano.id,critAt:20,
      desc:'O ilusionista usa sua magia para se disfarçar, podendo se vestir como outra pessoa, ou até mesmo um animal pequeno. Recebe +3 furtividade por 3 rodadas. Pode ser conjurado em aliados.',
-     buffEffect:{name:'Disfarçado (+3 Furtividade)',hitFlat:0,hitDice:'',dmgFlat:0,dmgDice:'',duration:3}}
+     effects:[],buffEffect:{name:'Disfarçado (+3 Furtividade)',hitFlat:0,hitDice:'',dmgFlat:0,dmgDice:'',duration:3}}
   ];
   c.passives=[
     {id:uid(),name:'Amigo da Floresta',desc:'Recupera 1 MP por rodada enquanto estiver na floresta.',
@@ -240,6 +364,7 @@ function normalizeChar(c){
   if(!c||typeof c!=='object') return c;
   c.eco=ecoOf(c); /* personagem antigo/import sem ECO assume 0 */
   c.pericias=normalizePericias(c.pericias); /* perícias fixas, bônus preservado */
+  if(Array.isArray(c.abilities)) c.abilities.forEach(normalizeAbility);
   const validPer=new Set(c.pericias.map(p=>p.id));
   for(const key of ['abilities','items','combos'])
     if(Array.isArray(c[key])) for(const x of c[key])
@@ -276,6 +401,16 @@ function passiveBonusFor(c,pericia){
 }
 function activeBuffTotals(c){
   let hitFlat=0,dmgFlat=0; const hitDice=[],dmgDice=[];
+  for(const a of c.abilities){
+    if(a.kind==='summon'&&a.summon&&a.summon.duration>0&&a.summon.inField.length){
+      const icon=a.summon.icon||a.icon||'🐺', mName=a.summon.minionName||a.name;
+      a.summon.inField.forEach(m=>{if(m.roundsLeft!=null)m.roundsLeft--});
+      const gone=a.summon.inField.filter(m=>m.roundsLeft!=null&&m.roundsLeft<=0).length;
+      a.summon.inField=a.summon.inField.filter(m=>m.roundsLeft==null||m.roundsLeft>0);
+      if(gone) notes.push(icon+' '+gone+' '+mName+' sumiu (fim da duração)');
+      else if(a.summon.inField.length) notes.push(icon+' '+mName+' −1 rodada de duração');
+    }
+  }
   for(const b of c.buffs){ if(!b.active) continue;
     hitFlat+=+b.hitFlat||0; dmgFlat+=+b.dmgFlat||0;
     if(b.hitDice) hitDice.push(b.hitDice);
@@ -340,7 +475,7 @@ function render(){
 }
 function tagsHtml(c,a){
   let h='';
-  if(a.kind==='summon') h+='<span class="tag sum">🪴 Summon</span>';
+  if(a.kind==='summon') h+='<span class="tag sum">'+esc((a.summon&&a.summon.icon)||a.icon||'🐺')+' Summon</span>';
   h+= a.nature==='magica'
     ? '<span class="tag mag">✨ Mágica'+(a.element?' · '+esc(a.element):'')+'</span>'
     : '<span class="tag fis">💪 Física'+(a.element?' · '+esc(a.element):'')+'</span>';
@@ -348,6 +483,7 @@ function tagsHtml(c,a){
     const cls={Dano:'dano',Buff:'buff',Heal:'heal',Suporte:'sup',Controle:'ctrl',Utilidade:'util'}[f]||'';
     h+='<span class="tag '+cls+'">'+esc(f)+'</span>';
   }
+  for(const e of (a.effects||[])) h+='<span class="tag ctrl">'+esc(effectSummary(e))+'</span>';
   if(a.mp) h+='<span class="tag custo">'+mpCostText(c,a.mp)+'</span>';
   if(a.cooldownLeft>0) h+='<span class="tag cd">⏳ cooldown '+a.cooldownLeft+'</span>';
   return h;
@@ -364,32 +500,38 @@ function buffDesc(b){
 }
 function summonBlock(c,a){
   const s=a.summon, inField=s.inField||[];
-  let h='<div style="margin-top:10px"><b>Em campo: '+inField.length+'/'+s.max+'</b>'+
-    ' <span class="note">acerto d20+'+(s.hitBonus||0)+' · dano '+esc(s.damageFormula)+' · HP '+s.hpMax+' cada</span></div>';
+  const icon=s.icon||a.icon||'🐺', mName=s.minionName||a.name;
+  let h='<div style="margin-top:10px"><b>'+esc(icon)+' '+esc(mName)+' em campo: '+inField.length+'/'+s.max+'</b>'+
+    ' <span class="note">ataque '+esc(s.hitFormula||('1d20+'+(s.hitBonus||0)))+
+    ' · dano '+esc(s.damageFormula)+' · HP '+s.hpMax+' cada'+
+    (s.critAt&&s.critAt<20?' · crítico '+s.critAt+'–20':'')+
+    (s.duration>0?' · dura '+s.duration+' rodada'+(s.duration>1?'s':''):'')+'</span></div>';
+  if(s.special) h+='<p>'+esc(s.special)+'</p>';
   inField.forEach((m,i)=>{
-    h+='<div class="minion"><span style="flex:1">'+esc(a.name)+' #'+(i+1)+'</span>'+
+    h+='<div class="minion"><span style="flex:1">'+esc(icon)+' '+esc(mName)+' #'+(i+1)+
+      (m.roundsLeft!=null?' <span class="note">⏳ '+m.roundsLeft+' rodada'+(m.roundsLeft>1?'s':'')+'</span>':'')+'</span>'+
       '<button class="pm" data-act="minion-hp" data-id="'+a.id+'" data-i="'+i+'" data-d="-1">−</button>'+
       '<span class="hp-num">❤️ '+m.hp+'/'+m.hpMax+'</span>'+
       '<button class="pm" data-act="minion-hp" data-id="'+a.id+'" data-i="'+i+'" data-d="1">+</button>'+
       '<button class="pm" data-act="minion-remove" data-id="'+a.id+'" data-i="'+i+'" title="Remover">✕</button></div>';
   });
   h+='<div class="actions">'+
-    '<button class="small-btn primary" data-act="summon-add" data-id="'+a.id+'"'+(inField.length>=s.max?' disabled':'')+'>＋ Invocar ('+mpCostText(c,a.mp||0)+')</button>'+
-    '<button class="small-btn" data-act="summon-roll" data-id="'+a.id+'"'+(inField.length?'':' disabled')+'>🎲 Rolar '+inField.length+' summon(s)</button></div>';
+    '<button class="small-btn primary" data-act="summon-add" data-id="'+a.id+'"'+(inField.length>=s.max?' disabled':'')+'>＋ Invocar '+esc(icon)+' ('+mpCostText(c,a.mp||0)+')</button>'+
+    '<button class="small-btn" data-act="summon-roll" data-id="'+a.id+'"'+(inField.length?'':' disabled')+'>🎲 Rolar '+inField.length+' '+esc(mName)+'(s)</button></div>';
   if(lastResult['summon:'+a.id]) h+='<div class="result">'+lastResult['summon:'+a.id]+'</div>';
   return h;
 }
 function abilityCard(c,a,opts){
   opts=opts||{};
-  let h='<div class="entry"><div class="head"><b class="name">'+esc(a.name)+'</b></div>'+tagsHtml(c,a);
+  let h='<div class="entry"><div class="head"><b class="name">'+esc(a.icon||defaultSkillIcon(a))+' '+esc(a.name)+'</b></div>'+tagsHtml(c,a);
   const meta=[];
-  if(a.formula) meta.push('rolagem '+a.formula);
+  if(a.kind!=='summon'&&a.formula) meta.push('rolagem '+a.formula);
   if(a.attr) meta.push('atributo '+a.attr);
   const per=periciaById(c,a.periciaId); if(per) meta.push('perícia '+per.name);
   if(a.range) meta.push('alcance '+a.range);
   if(a.duration) meta.push('duração '+a.duration);
   if(a.cooldown) meta.push('cooldown '+a.cooldown);
-  if(a.critAt&&a.critAt<20) meta.push('crítico '+a.critAt+'–20');
+  if(a.kind!=='summon'&&a.critAt&&a.critAt<20) meta.push('crítico '+a.critAt+'–20');
   if(meta.length) h+='<p>'+esc(meta.join(' · '))+'</p>';
   if(a.desc) h+='<p>'+esc(a.desc)+'</p>';
   if(a.kind==='summon'&&a.summon) h+=summonBlock(c,a);
@@ -560,7 +702,7 @@ function viewFicha(c){
 function viewSkills(c){
   let h='<section class="card"><h2>Skills <button class="small-btn primary" data-act="ability-new">＋ Skill</button></h2>';
   h+='<div class="chips">'+
-    [['todas','Todas'],['magica','✨ Mágica'],['fisica','💪 Física'],['summon','🪴 Summon']]
+    [['todas','Todas'],['magica','✨ Mágica'],['fisica','💪 Física'],['summon','🐾 Summon']]
       .map(([v,n])=>'<button class="chip'+(skillFilter.nature===v?' on':'')+'" data-act="filter-nature" data-v="'+v+'">'+n+'</button>').join('')+
     '</div><div class="chips">'+
     ['todas'].concat(FUNCOES).map(f=>'<button class="chip'+(skillFilter.funcao===f?' on':'')+'" data-act="filter-funcao" data-v="'+f+'">'+(f==='todas'?'Todas funções':f)+'</button>').join('')+
@@ -676,7 +818,15 @@ function useAbility(c,a){
       log(c.name+' · '+a.name+': acerto '+r.hitTotal+(r.isCrit?' CRÍTICO':'')+(r.isFail?' FALHA':'')+(r.damage?' · dano '+r.damage.total:''));
     }
   }
-  if(!parts.length) parts.push('▶ <b>'+esc(a.name)+'</b> usada.'+(a.duration?' Duração: '+esc(a.duration)+'.':''));
+  for(const e of (a.effects||[])){
+    let line=esc(effectSummary(e));
+    if(e.formula&&(e.type==='dot'||e.type==='cura'||e.type==='debuff')){
+      const er=rollFormula(e.formula);
+      if(er) line+=' → 🎲 '+esc(formulaText(er))+' = <b>'+er.total+'</b>'+(e.type==='dot'?'/rodada':'');
+    }
+    parts.push(line);
+  }
+  if(!parts.length) parts.push('▶ <b>'+esc(a.icon||'')+' '+esc(a.name)+'</b> usada.'+(a.duration?' Duração: '+esc(a.duration)+'.':''));
   if(a.mp) parts.push('<span class="note">'+mpPaidText(c,a.mp,paidMp)+(a.cooldown?' · cooldown '+a.cooldown+' rodadas':'')+'</span>');
   lastResult['ability:'+a.id]=parts.join('<br>');
   if(!a.formula) log(c.name+' usou '+a.name+(a.mp?' ('+mpPaidText(c,a.mp,paidMp)+')':''));
@@ -798,58 +948,295 @@ function editChar(c,isNew){
     render(); toast(isNew?'Personagem criado!':'Personagem salvo.');
   });
 }
+/* ================= editor de skill/magia (construtor dinâmico) ================= */
+function abilityDraft(a){
+  const base=a?JSON.parse(JSON.stringify(a)):{id:uid(),name:'',icon:'✨',kind:'skill',
+    nature:'magica',element:'',functions:['Dano'],mp:0,range:'',duration:'',
+    cooldown:0,cooldownLeft:0,formula:'',attr:'INT',periciaId:'',critAt:20,desc:'',
+    effects:[],buffEffect:null,
+    summon:{icon:'🕷️',minionName:'',max:3,hpMax:6,hitBonus:0,hitFormula:'1d20+2',
+      damageFormula:'1d6',critAt:20,duration:0,special:'',inField:[]}};
+  normalizeAbility(base);
+  if(!base.summon) base.summon={icon:'🕷️',minionName:'',max:3,hpMax:6,hitBonus:0,
+    hitFormula:'1d20+2',damageFormula:'1d6',critAt:20,duration:0,special:'',inField:[]};
+  if(!base.buffEffect) base.buffEffect={name:'',hitFlat:0,hitDice:'',dmgFlat:0,dmgDice:'',duration:0};
+  base.iconCustom=''; base.summon.iconCustom='';
+  return base;
+}
+function draftIcon(d){return (d.iconCustom&&d.iconCustom.trim())||d.icon||'✨'}
+function draftSummonIcon(d){return (d.summon.iconCustom&&d.summon.iconCustom.trim())||d.summon.icon||'🐺'}
+function abilityPreviewHtml(c,d){
+  const t=Object.assign({},d,{icon:draftIcon(d),
+    summon:Object.assign({},d.summon,{icon:draftSummonIcon(d)})});
+  let h='<div class="entry preview-entry"><div class="head"><b class="name">'+
+    esc(t.icon)+' '+esc(t.name||'Nova magia')+'</b><span class="tag">prévia</span></div>'+tagsHtml(c,t);
+  const meta=[];
+  if(t.kind==='summon'){
+    meta.push(draftSummonIcon(d)+' '+(t.summon.minionName||'Minion')+' · ataque '+(t.summon.hitFormula||'—')+
+      ' · dano '+(t.summon.damageFormula||'—')+' · HP '+t.summon.hpMax+' · lim. '+t.summon.max+
+      (t.summon.critAt<20?' · crítico '+t.summon.critAt+'–20':'')+
+      (t.summon.duration>0?' · dura '+t.summon.duration+' rodadas':''));
+    if(t.summon.special) meta.push(t.summon.special);
+  }else{
+    if(t.formula) meta.push('rolagem '+t.formula);
+    if(t.attr) meta.push('atributo '+t.attr);
+    const per=periciaById(c,t.periciaId); if(per) meta.push('perícia '+per.name);
+    if(t.critAt<20) meta.push('crítico '+t.critAt+'–20');
+    if((t.functions||[]).includes('Buff')&&t.buffEffect&&t.buffEffect.name)
+      meta.push('gera buff: '+t.buffEffect.name);
+  }
+  if(t.range) meta.push('alcance '+t.range);
+  if(t.duration) meta.push('duração '+t.duration);
+  if(t.cooldown) meta.push('cooldown '+t.cooldown);
+  if(meta.length) h+='<p>'+esc(meta.join(' · '))+'</p>';
+  if(t.desc) h+='<p>'+esc(t.desc)+'</p>';
+  return h+'</div>';
+}
+function iconGridHtml(icons,current,attr){
+  return '<div class="icon-grid">'+icons.map(i=>
+    '<button type="button" class="icon-pick'+(i===current?' on':'')+'" data-'+attr+'="'+esc(i)+
+    '" aria-label="Ícone '+esc(i)+'">'+esc(i)+'</button>').join('')+'</div>';
+}
+function pickChipsHtml(options,current,attr){
+  return '<div class="chips pick-chips">'+options.map(([v,n])=>
+    '<button type="button" class="chip'+(v===current?' on':'')+'" data-'+attr+'="'+esc(v)+'">'+esc(n)+'</button>').join('')+'</div>';
+}
+function effectRowHtml(e,i){
+  return '<div class="effect-row" data-effect-row="'+i+'">'+
+    '<div class="effect-head"><b>'+esc(effectTypeLabel(e.type))+'</b>'+
+    '<button type="button" class="small-btn danger" data-effect-del="'+i+'">Remover</button></div>'+
+    '<div class="grid2"><div><label class="f">Tipo</label><select name="effType'+i+'">'+
+      EFFECT_TYPES.map(([v,n])=>'<option value="'+v+'"'+(e.type===v?' selected':'')+'>'+esc(n)+'</option>').join('')+
+    '</select></div>'+
+    '<div><label class="f">Nome do efeito</label><input type="text" name="effName'+i+'" value="'+esc(e.name)+'" placeholder="Ex.: Veneno, Lentidão..."></div></div>'+
+    '<div class="grid3"><div><label class="f">Fórmula</label><input type="text" name="effFormula'+i+'" value="'+esc(e.formula)+'" placeholder="1d4"></div>'+
+    '<div><label class="f">Duração (rodadas)</label><input type="number" name="effDuration'+i+'" min="0" value="'+e.duration+'" inputmode="numeric"></div>'+
+    '<div><label class="f">DT / teste</label><input type="text" name="effDt'+i+'" value="'+esc(e.dt)+'" placeholder="Fortitude DT 10+INT"></div></div>'+
+    '<label class="f">Detalhe (opcional)</label><input type="text" name="effText'+i+'" value="'+esc(e.text)+
+    '" placeholder="Ex.: acumulável, causa lentidão..."></div>';
+}
+function abilityEditorHtml(c,d){
+  const isSummon=d.kind==='summon';
+  const funcs=d.functions||[];
+  let h='<div id="abPreview">'+abilityPreviewHtml(c,d)+'</div>';
+
+  h+='<section class="form-section"><h3>🪪 Identidade</h3>'+
+    '<label class="f">Nome da magia / skill</label>'+
+    '<input type="text" name="name" value="'+esc(d.name)+'" placeholder="Ex.: Toxic Bite, Summon Aranha...">'+
+    '<label class="f">Ícone</label>'+iconGridHtml(SKILL_ICONS,d.icon,'pick-icon')+
+    '<input type="text" name="iconCustom" value="'+esc(d.iconCustom||'')+'" placeholder="…ou digita outro emoji aqui" maxlength="8">'+
+    '<label class="f">Tipo</label>'+
+    pickChipsHtml([['skill','✨ Magia / skill normal'],['summon','🐾 Summon (invocação)']],d.kind,'pick-kind')+
+    '</section>';
+
+  h+='<section class="form-section"><h3>🌌 Natureza e função</h3>'+
+    '<label class="f">Natureza</label>'+
+    pickChipsHtml([['magica','✨ Mágica'],['fisica','💪 Física']],d.nature,'pick-nature')+
+    '<label class="f">Elemento / escola</label>'+
+    '<input type="text" name="element" value="'+esc(d.element||'')+'" placeholder="Veneno, Ilusão, Fogo, Planta...">'+
+    '<label class="f">Função (pode marcar várias)</label><div class="chips pick-chips">'+
+    FUNCOES.map(f=>'<button type="button" class="chip'+(funcs.includes(f)?' on':'')+
+      '" data-pick-func="'+esc(f)+'">'+(funcs.includes(f)?'✓ ':'')+esc(f)+'</button>').join('')+
+    '</div></section>';
+
+  h+='<section class="form-section"><h3>🔵 Custo e uso</h3>'+
+    '<div class="grid3"><div><label class="f">Custo de MP'+(isSummon?' por invocação':'')+'</label>'+
+    '<input type="number" name="mp" min="0" value="'+(+d.mp||0)+'" inputmode="numeric"></div>'+
+    '<div><label class="f">Alcance</label><input type="text" name="range" value="'+esc(d.range||'')+'" placeholder="Toque, 9m, Local..."></div>'+
+    '<div><label class="f">Cooldown (rodadas)</label><input type="number" name="cooldown" min="0" value="'+(+d.cooldown||0)+'" inputmode="numeric"></div></div>'+
+    '<div class="note" id="abEcoNote">'+(d.mp?'Custo pra você: <b>'+mpCostText(c,d.mp)+'</b>':'Sem custo de MP.')+'</div>'+
+    (isSummon?'':'<label class="f">Duração</label><input type="text" name="duration" value="'+esc(d.duration||'')+'" placeholder="Instantânea, 3 rodadas, cena...">')+
+    '</section>';
+
+  if(isSummon){
+    const s=d.summon;
+    h+='<section class="form-section"><h3>'+esc(draftSummonIcon(d))+' Summon</h3>'+
+      '<label class="f">Ícone do minion</label>'+iconGridHtml(SUMMON_ICONS,s.icon,'pick-sumicon')+
+      '<input type="text" name="sumIconCustom" value="'+esc(s.iconCustom||'')+'" placeholder="…ou digita outro emoji aqui" maxlength="8">'+
+      '<div class="grid2"><div><label class="f">Nome do minion</label>'+
+      '<input type="text" name="sumMinionName" value="'+esc(s.minionName||'')+'" placeholder="Ex.: Aranha, Planta..."></div>'+
+      '<div><label class="f">Limite em campo</label><input type="number" name="sumMax" min="1" value="'+s.max+'" inputmode="numeric"></div></div>'+
+      '<div class="grid2"><div><label class="f">HP de cada um</label><input type="number" name="sumHp" min="1" value="'+s.hpMax+'" inputmode="numeric"></div>'+
+      '<div><label class="f">Duração (rodadas, 0 = até cair)</label><input type="number" name="sumDuration" min="0" value="'+s.duration+'" inputmode="numeric"></div></div>'+
+      '<div class="grid3"><div><label class="f">🎲 Ataque do summon</label>'+
+      '<input type="text" name="sumHitFormula" value="'+esc(s.hitFormula||'')+'" placeholder="2d20+2"></div>'+
+      '<div><label class="f">💢 Dano de cada ataque</label>'+
+      '<input type="text" name="sumDmg" value="'+esc(s.damageFormula||'')+'" placeholder="1d4+1"></div>'+
+      '<div><label class="f">Crítico a partir de</label><input type="number" name="sumCritAt" min="2" max="20" value="'+s.critAt+'" inputmode="numeric"></div></div>'+
+      '<div class="note">A fórmula de ataque manda: <b>2d20+2</b> = dois ataques por minion, cada um com seu crítico (dano duplicado) e seu 1 natural. <b>1d20+5</b> = um ataque só.</div>'+
+      '<label class="f">Efeito especial do minion (opcional)</label>'+
+      '<input type="text" name="sumSpecial" value="'+esc(s.special||'')+'" placeholder="Ex.: teia causa lentidão por 1 rodada ao acertar">'+
+      '</section>';
+  }else{
+    const be=d.buffEffect||{name:'',hitFlat:0,hitDice:'',dmgFlat:0,dmgDice:'',duration:0};
+    h+='<section class="form-section"><h3>🎲 Efeito</h3>'+
+      '<div class="grid2"><div><label class="f">'+(funcs.includes('Heal')?'Fórmula de cura':'Fórmula de dano / efeito')+' (vazio se não rola)</label>'+
+      '<input type="text" name="formula" value="'+esc(d.formula||'')+'" placeholder="3d6, 2d4+5..."></div>'+
+      '<div><label class="f">Crítico a partir de (20 = padrão)</label><input type="number" name="critAt" min="2" max="20" value="'+d.critAt+'" inputmode="numeric"></div></div>'+
+      '<label class="f">Atributo da ação</label>'+
+      pickChipsHtml(ATTRS.map(([k,n])=>[k,k]),d.attr,'pick-attr')+
+      '<label class="f">Perícia associada (só vale se o atributo bater)</label><select name="periciaId">'+
+      periciaOptions(c).map(([v,n])=>'<option value="'+esc(v)+'"'+(String(d.periciaId)===String(v)?' selected':'')+'>'+esc(n)+'</option>').join('')+
+      '</select>';
+    if(funcs.includes('Heal'))
+      h+='<div class="note">💚 Função Heal: ao usar, a fórmula rola e cura direto no seu HP.</div>';
+    if(funcs.includes('Buff')){
+      h+='<div class="sub-section"><b>✨ Buff gerado ao usar</b>'+
+        '<label class="f">Nome do efeito</label><input type="text" name="buffName" value="'+esc(be.name)+'" placeholder="Ex.: Disfarçado (+3 Furtividade)">'+
+        '<div class="grid2"><div><label class="f">Bônus fixo no acerto</label><input type="number" name="buffHitFlat" value="'+(+be.hitFlat||0)+'" inputmode="numeric"></div>'+
+        '<div><label class="f">Dado extra no acerto</label><input type="text" name="buffHitDice" value="'+esc(be.hitDice||'')+'" placeholder="1d4"></div>'+
+        '<div><label class="f">Bônus fixo no dano</label><input type="number" name="buffDmgFlat" value="'+(+be.dmgFlat||0)+'" inputmode="numeric"></div>'+
+        '<div><label class="f">Dado extra no dano</label><input type="text" name="buffDmgDice" value="'+esc(be.dmgDice||'')+'" placeholder="1d4"></div></div>'+
+        '<label class="f">Duração do buff (rodadas, 0 = sem duração)</label><input type="number" name="buffDuration" min="0" value="'+(+be.duration||0)+'" inputmode="numeric"></div>';
+    }
+    h+='</section>';
+  }
+
+  h+='<section class="form-section"><h3>➕ Efeitos extras</h3>'+
+    '<div class="note">Pra combinar efeitos: dano + veneno contínuo, acerto + lentidão, cura + buff...</div>'+
+    '<div id="abEffects">'+(d.effects||[]).map((e,i)=>effectRowHtml(e,i)).join('')+'</div>'+
+    '<button type="button" class="small-btn primary" data-effect-add="1" style="margin-top:10px">＋ Adicionar efeito extra</button>'+
+    '</section>';
+
+  h+='<section class="form-section"><h3>📝 Descrição</h3>'+
+    '<textarea name="desc" placeholder="Como a magia funciona, regras especiais, sabor...">'+esc(d.desc||'')+'</textarea>'+
+    '</section>';
+  return h;
+}
+function readAbilityDraft(form,d){
+  const v=n=>{const el=form.elements[n];return el?el.value:undefined};
+  const num=(n,fb)=>{const x=v(n);return x===undefined||x===''?fb:+x};
+  if(v('name')!==undefined)d.name=v('name').trim();
+  if(v('iconCustom')!==undefined)d.iconCustom=v('iconCustom');
+  if(v('element')!==undefined)d.element=v('element').trim();
+  if(v('mp')!==undefined)d.mp=Math.max(0,num('mp',0));
+  if(v('range')!==undefined)d.range=v('range').trim();
+  if(v('cooldown')!==undefined)d.cooldown=Math.max(0,num('cooldown',0));
+  if(v('duration')!==undefined)d.duration=v('duration').trim();
+  if(v('formula')!==undefined)d.formula=v('formula').trim();
+  if(v('critAt')!==undefined)d.critAt=Math.min(20,Math.max(2,num('critAt',20)));
+  if(v('periciaId')!==undefined)d.periciaId=v('periciaId');
+  if(v('desc')!==undefined)d.desc=v('desc').trim();
+  if(v('buffName')!==undefined){
+    d.buffEffect={name:v('buffName').trim(),hitFlat:num('buffHitFlat',0),
+      hitDice:(v('buffHitDice')||'').trim(),dmgFlat:num('buffDmgFlat',0),
+      dmgDice:(v('buffDmgDice')||'').trim(),duration:Math.max(0,num('buffDuration',0))};
+  }
+  const s=d.summon;
+  if(v('sumIconCustom')!==undefined)s.iconCustom=v('sumIconCustom');
+  if(v('sumMinionName')!==undefined)s.minionName=v('sumMinionName').trim();
+  if(v('sumMax')!==undefined)s.max=Math.max(1,num('sumMax',1));
+  if(v('sumHp')!==undefined)s.hpMax=Math.max(1,num('sumHp',1));
+  if(v('sumDuration')!==undefined)s.duration=Math.max(0,num('sumDuration',0));
+  if(v('sumHitFormula')!==undefined)s.hitFormula=v('sumHitFormula').trim();
+  if(v('sumDmg')!==undefined)s.damageFormula=v('sumDmg').trim();
+  if(v('sumCritAt')!==undefined)s.critAt=Math.min(20,Math.max(2,num('sumCritAt',20)));
+  if(v('sumSpecial')!==undefined)s.special=v('sumSpecial').trim();
+  const rows=form.querySelectorAll('[data-effect-row]');
+  if(rows.length||form.querySelector('#abEffects')){
+    d.effects=Array.from(rows).map((row,i)=>normalizeEffect({
+      id:(d.effects[i]&&d.effects[i].id)||uid(),
+      type:v('effType'+i),name:(v('effName'+i)||'').trim(),
+      formula:(v('effFormula'+i)||'').trim(),
+      duration:Math.max(0,num('effDuration'+i,0)),
+      dt:(v('effDt'+i)||'').trim(),text:(v('effText'+i)||'').trim()
+    })).filter(Boolean);
+  }
+  return d;
+}
 function editAbility(c,a){
   const isNew=!a;
-  if(isNew)a={id:uid(),name:'',kind:'skill',nature:'magica',element:'',functions:['Dano'],
-    mp:0,range:'',duration:'',cooldown:0,cooldownLeft:0,formula:'',attr:'INT',periciaId:'',
-    critAt:20,desc:'',summon:{max:3,hpMax:6,hitBonus:0,damageFormula:'1d6',inField:[]},
-    buffEffect:{name:'',hitFlat:0,hitDice:'',dmgFlat:0,dmgDice:'',duration:0}};
-  const s=a.summon||{max:3,hpMax:6,hitBonus:0,damageFormula:'1d6',inField:[]};
-  const be=a.buffEffect||{name:'',hitFlat:0,hitDice:'',dmgFlat:0,dmgDice:'',duration:0};
-  openForm(isNew?'Nova skill':'Editar skill',[
-    {k:'name',label:'Nome',value:a.name},
-    {k:'kind',label:'Tipo',type:'select',value:a.kind,
-     options:[['skill','Skill normal'],['summon','🪴 Summon (invocação)']]},
-    {k:'nature',label:'Natureza',type:'select',value:a.nature,
-     options:[['magica','✨ Mágica'],['fisica','💪 Física']]},
-    {k:'element',label:'Elemento / escola (se mágica)',value:a.element,placeholder:'Ilusão, Fogo, Planta...'},
-    {k:'functions',label:'Função',type:'checks',value:a.functions||[],
-     options:FUNCOES.map(f=>[f,f])},
-    {k:'mp',label:'Custo de MP',type:'number',value:a.mp},
-    {k:'formula',label:'Fórmula de rolagem/dano (vazio se não rola)',value:a.formula,placeholder:'2d4+5'},
-    {k:'attr',label:'Atributo da ação',type:'select',options:attrOptions(),value:a.attr},
-    {k:'periciaId',label:'Perícia associada',type:'select',options:periciaOptions(c),value:a.periciaId},
-    {k:'critAt',label:'Crítico a partir de (20 = padrão)',type:'number',value:a.critAt||20},
-    {k:'range',label:'Alcance',value:a.range},
-    {k:'duration',label:'Duração',value:a.duration,placeholder:'3 rodadas, cena, instantânea...'},
-    {k:'cooldown',label:'Cooldown (rodadas)',type:'number',value:a.cooldown},
-    {k:'desc',label:'Descrição',type:'textarea',value:a.desc},
-    {k:'sumMax',label:'🪴 Summon: máximo em campo',type:'number',value:s.max},
-    {k:'sumHp',label:'🪴 Summon: HP de cada um',type:'number',value:s.hpMax},
-    {k:'sumHit',label:'🪴 Summon: bônus de acerto (d20 + isso)',type:'number',value:s.hitBonus},
-    {k:'sumDmg',label:'🪴 Summon: dano de cada um',value:s.damageFormula,placeholder:'2d4'},
-    {k:'buffName',label:'✨ Se função Buff: nome do efeito gerado ao usar',value:be.name,placeholder:'Ex.: Disfarçado (+3 Furtividade)'},
-    {k:'buffHitFlat',label:'✨ Efeito: bônus fixo no acerto',type:'number',value:be.hitFlat},
-    {k:'buffHitDice',label:'✨ Efeito: dado extra no acerto',value:be.hitDice,placeholder:'1d4'},
-    {k:'buffDmgFlat',label:'✨ Efeito: bônus fixo no dano',type:'number',value:be.dmgFlat},
-    {k:'buffDmgDice',label:'✨ Efeito: dado extra no dano',value:be.dmgDice,placeholder:'1d4'},
-    {k:'buffDuration',label:'✨ Efeito: duração (rodadas, 0 = sem duração)',type:'number',value:be.duration}
-  ],data=>{
-    if(!data.name){toast('Dá um nome pra skill.');return}
-    if(data.formula&&!parseFormula(data.formula)){toast('Fórmula inválida: '+data.formula);return}
-    Object.assign(a,{name:data.name,kind:data.kind,nature:data.nature,element:data.element,
-      functions:data.functions,mp:data.mp,formula:data.formula,attr:data.attr,
-      periciaId:data.periciaId,critAt:Math.min(20,Math.max(2,data.critAt||20)),
-      range:data.range,duration:data.duration,cooldown:data.cooldown,desc:data.desc});
-    a.summon={max:Math.max(1,data.sumMax||1),hpMax:Math.max(1,data.sumHp||1),
-      hitBonus:data.sumHit||0,damageFormula:data.sumDmg||'1d6',
-      inField:(s.inField||[]).slice(0,Math.max(1,data.sumMax||1))};
-    a.buffEffect=data.buffName?{name:data.buffName,hitFlat:data.buffHitFlat,
-      hitDice:data.buffHitDice,dmgFlat:data.buffDmgFlat,dmgDice:data.buffDmgDice,
-      duration:data.buffDuration}:null;
-    if(isNew)c.abilities.push(a);
-    render(); toast('Skill salva!');
-  },isNew?null:()=>{c.abilities=c.abilities.filter(x=>x.id!==a.id);render()});
+  const d=abilityDraft(a);
+  document.getElementById('modalTitle').textContent=isNew?'Nova magia / skill':'Editar magia / skill';
+  const form=document.getElementById('modalForm');
+  function paint(){
+    form.innerHTML=abilityEditorHtml(c,d)+
+      '<div class="modal-actions sticky-actions">'+
+      '<button type="button" class="big ghost" id="modalCancel">Cancelar</button>'+
+      (isNew?'':'<button type="button" class="big ghost" id="modalDelete" style="color:var(--bad)">Excluir</button>')+
+      '<button type="submit" class="big">Salvar</button></div>';
+    document.getElementById('modalCancel').onclick=closeForm;
+    const del=document.getElementById('modalDelete');
+    if(del)del.onclick=()=>{if(confirm('Excluir a skill '+d.name+'?')){
+      c.abilities=c.abilities.filter(x=>x.id!==d.id);closeForm();render();}};
+  }
+  paint();
+  document.getElementById('modalWrap').hidden=false;
+  form.oninput=()=>{
+    readAbilityDraft(form,d);
+    const pv=document.getElementById('abPreview');
+    if(pv)pv.innerHTML=abilityPreviewHtml(c,d);
+    const eco=document.getElementById('abEcoNote');
+    if(eco)eco.innerHTML=d.mp?'Custo pra você: <b>'+mpCostText(c,d.mp)+'</b>':'Sem custo de MP.';
+  };
+  form.onclick=e=>{
+    const btn=e.target.closest('button'); if(!btn)return;
+    const ds=btn.dataset;
+    let structural=false;
+    readAbilityDraft(form,d);
+    if(ds.pickIcon){d.icon=ds.pickIcon;d.iconCustom='';structural=true}
+    else if(ds.pickSumicon){d.summon.icon=ds.pickSumicon;d.summon.iconCustom='';structural=true}
+    else if(ds.pickKind){d.kind=ds.pickKind;structural=true}
+    else if(ds.pickNature){d.nature=ds.pickNature;structural=true}
+    else if(ds.pickAttr){d.attr=ds.pickAttr;structural=true}
+    else if(ds.pickFunc){
+      const i=d.functions.indexOf(ds.pickFunc);
+      if(i>=0)d.functions.splice(i,1); else d.functions.push(ds.pickFunc);
+      structural=true;
+    }
+    else if(ds.effectAdd){
+      d.effects.push(normalizeEffect({type:'dot',name:'',formula:'',duration:0,dt:'',text:''}));
+      structural=true;
+    }
+    else if(ds.effectDel!==undefined&&ds.effectDel!==''){
+      d.effects.splice(+ds.effectDel,1);structural=true;
+    }
+    if(structural)paint();
+  };
+  form.onsubmit=e=>{
+    e.preventDefault();
+    readAbilityDraft(form,d);
+    if(!d.name){toast('Dá um nome pra magia.');return}
+    if(d.kind!=='summon'&&d.formula&&!parseFormula(d.formula)){
+      toast('Fórmula de efeito inválida: '+d.formula);return}
+    if(d.kind==='summon'){
+      if(!parseHitFormula(d.summon.hitFormula)){
+        toast('Ataque do summon inválido: usa algo tipo 2d20+2 ou 1d20+5.');return}
+      if(d.summon.damageFormula&&!parseFormula(d.summon.damageFormula)){
+        toast('Dano do summon inválido: '+d.summon.damageFormula);return}
+    }
+    for(const ef of d.effects){
+      if(ef.formula&&!parseFormula(ef.formula)){
+        toast('Fórmula do efeito extra inválida: '+ef.formula);return}
+    }
+    if(d.buffEffect&&(d.buffEffect.hitDice&&!parseFormula(d.buffEffect.hitDice)||
+        d.buffEffect.dmgDice&&!parseFormula(d.buffEffect.dmgDice))){
+      toast('Dado extra do buff inválido.');return}
+    const hit=parseHitFormula(d.summon.hitFormula);
+    const saved={
+      id:d.id,name:d.name,icon:draftIcon(d),kind:d.kind,nature:d.nature,
+      element:d.element,functions:d.functions.slice(),mp:d.mp,range:d.range,
+      duration:d.duration,cooldown:d.cooldown,cooldownLeft:d.cooldownLeft||0,
+      formula:d.formula,attr:d.attr,periciaId:d.periciaId,critAt:d.critAt,
+      desc:d.desc,
+      effects:d.effects.filter(ef=>ef.name||ef.formula||ef.dt||ef.text),
+      buffEffect:(d.functions.includes('Buff')&&d.buffEffect&&d.buffEffect.name)?d.buffEffect:null,
+      summon:{icon:draftSummonIcon(d),
+        minionName:d.summon.minionName||d.name,
+        max:d.summon.max,hpMax:d.summon.hpMax,
+        hitBonus:hit?hit.bonus:0,hitFormula:d.summon.hitFormula,
+        damageFormula:d.summon.damageFormula||'1d6',critAt:d.summon.critAt,
+        duration:d.summon.duration,special:d.summon.special,
+        inField:(d.summon.inField||[]).slice(0,d.summon.max)}
+    };
+    normalizeAbility(saved);
+    if(isNew)c.abilities.push(saved);
+    else{const i=c.abilities.findIndex(x=>x.id===saved.id);
+      if(i>=0)c.abilities[i]=saved; else c.abilities.push(saved);}
+    closeForm();render();toast('Skill salva!');
+  };
+  const first=form.querySelector('input[name="name"]');
+  if(first)setTimeout(()=>first.focus(),60);
 }
 function editPassive(c,p){
   const isNew=!p;
@@ -1001,31 +1388,39 @@ function handleAction(c,ds,el){
     if(x.summon.inField.length>=x.summon.max){toast('Já tem '+x.summon.max+' em campo (máximo).');return}
     const paidMp=spendMp(c,x.mp||0); if(paidMp===false)return;
     if(x.cooldown)x.cooldownLeft=x.cooldown;
-    x.summon.inField.push({hp:x.summon.hpMax,hpMax:x.summon.hpMax});
-    log(c.name+' invocou '+x.name+' ('+x.summon.inField.length+' em campo'+(x.mp?', '+mpPaidText(c,x.mp,paidMp):'')+')');
+    x.summon.inField.push({hp:x.summon.hpMax,hpMax:x.summon.hpMax,roundsLeft:x.summon.duration>0?x.summon.duration:null});
+    log(c.name+' invocou '+(x.summon.icon||'')+' '+(x.summon.minionName||x.name)+' ('+x.summon.inField.length+' em campo'+(x.mp?', '+mpPaidText(c,x.mp,paidMp):'')+')');
     render();return;
   }
   if(a==='summon-roll'){
     const x=c.abilities.find(y=>y.id===ds.id); if(!x)return;
-    const results=rollSummonsCore({count:x.summon.inField.length,
-      hitBonus:x.summon.hitBonus,damageFormula:x.summon.damageFormula,critAt:x.critAt||20});
+    const sm=x.summon, icon=sm.icon||x.icon||'🐺', mName=sm.minionName||x.name;
+    const results=rollSummonAttacksCore({count:sm.inField.length,
+      hitFormula:sm.hitFormula,hitBonus:sm.hitBonus,
+      damageFormula:sm.damageFormula,critAt:sm.critAt||x.critAt||20});
     let totalDmg=0;
-    lastResult['summon:'+x.id]='<b>'+esc(x.name)+' — '+results.length+' summon(s)</b><br>'+
+    lastResult['summon:'+x.id]='<b>'+esc(icon)+' '+esc(mName)+' — '+results.length+' em campo</b> '+
+      '<span class="note">ataque '+esc(sm.hitFormula)+' · dano '+esc(sm.damageFormula)+'</span><br>'+
       results.map((r,i)=>{
-        if(r.damage)totalDmg+=r.damage.total;
-        return '#'+(i+1)+' 🎲 d20 (<b>'+r.nat+'</b>) + '+(x.summon.hitBonus||0)+' = <b>'+r.hitTotal+'</b>'+
-          (r.isFail?' <span class="fail">💀 falha completa</span>':
-           (r.isCrit?' <span class="crit">💥 CRÍTICO, dano duplicado!</span>':'')+
-           (r.damage?' · 💢 '+esc(formulaText(r.damage))+' = <b>'+r.damage.total+'</b>':''));
+        totalDmg+=r.damageTotal;
+        const lines=r.attacks.map((atk,k)=>
+          (r.attacks.length>1?'ataque '+(k+1)+': ':'')+'🎲 d20 (<b>'+atk.nat+'</b>)'+
+          (atk.bonus?' '+(atk.bonus>0?'+':'−')+' '+Math.abs(atk.bonus):'')+
+          (atk.extraRoll?' + '+esc(formulaText(atk.extraRoll)):'')+
+          ' = <b>'+atk.hitTotal+'</b>'+
+          (atk.isFail?' <span class="fail">💀 1 natural — falha completa</span>':
+           (atk.isCrit?' <span class="crit">💥 CRÍTICO ('+atk.nat+' ≥ '+atk.critAt+'), dano duplicado!</span>':'')+
+           (atk.damage?' · 💢 '+esc(formulaText(atk.damage))+' = <b>'+atk.damage.total+'</b>':'')));
+        return esc(icon)+' <b>'+esc(mName)+' #'+(i+1)+'</b><br>'+lines.join('<br>');
       }).join('<br>')+'<br>Dano total: <span class="tot">'+totalDmg+'</span>';
-    log(c.name+' · '+x.name+' x'+results.length+': dano total '+totalDmg);
+    log(c.name+' · '+icon+' '+mName+' x'+results.length+': dano total '+totalDmg);
     render();return;
   }
   if(a==='minion-hp'){
     const x=c.abilities.find(y=>y.id===ds.id); if(!x)return;
     const m=x.summon.inField[+ds.i]; if(!m)return;
     m.hp=Math.max(0,Math.min(m.hpMax,m.hp+(+ds.d)));
-    if(m.hp===0){x.summon.inField.splice(+ds.i,1);toast(x.name+' #'+(+ds.i+1)+' caiu!')}
+    if(m.hp===0){x.summon.inField.splice(+ds.i,1);toast((x.summon.icon||'')+' '+(x.summon.minionName||x.name)+' #'+(+ds.i+1)+' caiu!')}
     render();return;
   }
   if(a==='minion-remove'){
@@ -1132,4 +1527,9 @@ if(typeof document!=='undefined'){
     b.onclick=()=>{tab=b.dataset.tab;render();window.scrollTo(0,0)};
   });
   render();
+}
+if(typeof module!=='undefined' && module.exports){
+  module.exports.abilityDraft=abilityDraft;
+  module.exports.abilityEditorHtml=abilityEditorHtml;
+  module.exports.abilityPreviewHtml=abilityPreviewHtml;
 }

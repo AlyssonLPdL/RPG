@@ -172,6 +172,28 @@ details summary{color:var(--mut); font-size:13.5px; cursor:pointer; padding:6px 
   #modalCard{border-radius:20px}
 }
 
+/* editor de magia: seções, chips, ícones, efeitos extras, prévia */
+#modalCard{scroll-behavior:smooth}
+.form-section{border:1px solid var(--line); border-radius:16px; padding:14px;
+  margin-bottom:12px; background:color-mix(in srgb,var(--card2) 55%, transparent)}
+.form-section h3{margin:0 0 6px; font-size:15px}
+.form-section .note{margin-top:6px}
+.sub-section{border:1px dashed var(--line); border-radius:12px; padding:12px; margin-top:12px}
+.pick-chips{margin:4px 0 2px}
+.pick-chips .chip{min-height:44px}
+.icon-grid{display:grid; grid-template-columns:repeat(auto-fill,minmax(48px,1fr)); gap:8px; margin:4px 0 8px}
+.icon-pick{height:48px; font-size:23px; border-radius:12px; border:1px solid var(--line);
+  background:var(--card2); color:var(--txt)}
+.icon-pick.on{border-color:var(--accent); background:color-mix(in srgb,var(--accent) 32%, var(--card2));
+  box-shadow:0 0 0 2px var(--accent) inset}
+.icon-pick:active{transform:scale(.94)}
+.preview-entry{margin-bottom:12px; border-color:var(--accent);
+  background:linear-gradient(160deg,color-mix(in srgb,var(--accent) 20%, var(--card2)),var(--card2))}
+.effect-row{border:1px solid var(--line); border-radius:12px; padding:12px; margin-top:10px; background:#171226}
+.effect-head{display:flex; justify-content:space-between; align-items:center; gap:8px}
+.sticky-actions{position:sticky; bottom:0; background:var(--card);
+  padding:12px 0 calc(2px + env(safe-area-inset-bottom)); margin-top:6px}
+
 /* ================= PC / telas largas =================
    Tudo aqui dentro é min-width: o celular continua exatamente como era.
    A aba ativa vem em #app[data-tab] e os cards são endereçados pela ordem
