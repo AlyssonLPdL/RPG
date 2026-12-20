@@ -322,43 +322,6 @@ function blankChar(){
     attrs:{FOR:1,DES:1,CON:1,INT:1,PRE:1},
     pericias:fixedPericias(),abilities:[],passives:[],buffs:[],items:[],weapons:[],equippedWeaponId:''};
 }
-function zoriel(){
-  const c=blankChar();
-  Object.assign(c,{name:'Zoriel',icon:'🎭',player:'Alysson',classe:'Ilusionista',level:6,race:'Elfo',
-    age:'????',gender:'Macho alfa',accent:'#8b5cf6',hp:22,hpMax:34,mp:28,mpMax:42,
-    armor:2,initiative:3,attrs:{FOR:2,DES:3,CON:2,INT:5,PRE:3}});
-  c.pericias=fixedPericias({Atirar:2,Arcano:5,Esquiva:3,Investigar:2,
-    Furtividade:3,'Percepção':2,'Persuasão':2});
-  const arcano=c.pericias.find(p=>p.name==='Arcano');
-  c.abilities=[
-    {id:uid(),name:'Canhão de Sementes',icon:'🌱',kind:'summon',nature:'magica',element:'Planta',
-     functions:['Dano','Suporte'],mp:6,range:'Local',duration:'—',cooldown:0,cooldownLeft:0,
-     formula:'',attr:'INT',periciaId:arcano.id,critAt:20,
-     desc:'O elfo cria uma planta no local. Ela dispara contra inimigos selecionados, causando 2d4 de dano por disparo. Cada planta possui 6 HP e pode causar dano crítico. Até 3 plantas ativas ao mesmo tempo.',
-     effects:[],summon:{icon:'🌱',minionName:'Planta',max:3,hpMax:6,hitBonus:5,hitFormula:'1d20+5',damageFormula:'2d4',critAt:20,duration:0,special:'',inField:[]}},
-    {id:uid(),name:'Disfarçar Aparência',icon:'🎭',kind:'skill',nature:'magica',element:'Ilusão',
-     functions:['Buff','Suporte','Utilidade'],mp:4,range:'Toque',duration:'3 rodadas',cooldown:0,cooldownLeft:0,
-     formula:'',attr:'INT',periciaId:arcano.id,critAt:20,
-     desc:'O ilusionista usa sua magia para se disfarçar, podendo se vestir como outra pessoa, ou até mesmo um animal pequeno. Recebe +3 furtividade por 3 rodadas. Pode ser conjurado em aliados.',
-     effects:[],buffEffect:{name:'Disfarçado (+3 Furtividade)',hitFlat:0,hitDice:'',dmgFlat:0,dmgDice:'',duration:3}}
-  ];
-  c.passives=[
-    {id:uid(),name:'Amigo da Floresta',icon:'🌿',desc:'Recupera 1 MP por rodada enquanto estiver na floresta.',
-     regen:{resource:'mp',amount:1,condition:'na floresta',active:true},periciaBonus:null},
-    {id:uid(),name:'Enganador',icon:'🎭',desc:'Recebe +3 em Persuasão e pode persuadir usando Inteligência.',
-     regen:null,periciaBonus:{periciaName:'Persuasão',bonus:3,altAttr:'INT'}}
-  ];
-  c.items=[
-    {id:uid(),name:'Baralho Encantado (lvl 1 INT)',icon:'🃏',formula:'2d6+2',mp:0,attr:'INT',periciaId:arcano.id,critAt:20,
-     desc:'2d6+2 arcano. Trocar o naipe das cartas do baralho: 3 MP.\n• Copas — as cartas passam a curar 1d4+1 quando disparadas em aliados.\n• Paus — dobra o multiplicador de crítico para (20/X2) e o dano base passa a ser 2d4+INT ao disparar 3 cartas; o naipe é resetado.'}
-  ];
-  c.buffs=[
-    {id:uid(),name:'Bênção',icon:'🙏',hitFlat:2,hitDice:'',dmgFlat:0,dmgDice:'',duration:3,durationLeft:3,active:false},
-    {id:uid(),name:'Dano extra',icon:'💢',hitFlat:0,hitDice:'',dmgFlat:0,dmgDice:'1d4',duration:0,durationLeft:0,active:false}
-  ];
-  return c;
-}
-
 let state=null, tab='sessao', skillFilter={nature:'todas',funcao:'todas'};
 let lastResult={};   // html por área: weapon, dados, skill:<id>...
 let resultCollapsed=new Set(); // chaves de resultado minimizadas
@@ -491,12 +454,12 @@ function normalizeChar(c){
 function normalizeState(s){
   if(!s||typeof s!=='object'||!Array.isArray(s.chars)) return null;
   s.chars=s.chars.filter(c=>c&&typeof c==='object');
-  if(!s.chars.length) return null;
+  /* lista vazia é estado válido: sem personagem padrão de fábrica */
   const seen=new Set();
   for(const c of s.chars){ normalizeChar(c);
     if(seen.has(c.id)) c.id=uid();
     seen.add(c.id); }
-  if(!s.chars.some(c=>c.id===s.activeId)) s.activeId=s.chars[0].id;
+  if(!s.chars.some(c=>c.id===s.activeId)) s.activeId=s.chars.length?s.chars[0].id:'';
   s.log=(Array.isArray(s.log)?s.log:[])
     .filter(e=>e&&typeof e==='object')
     .map(e=>({t:strOr(e.t,''),when:strOr(e.when,'')})).slice(0,80);
@@ -507,8 +470,7 @@ function loadState(){
     const raw=localStorage.getItem(LS_KEY);
     if(raw){const s=normalizeState(JSON.parse(raw)); if(s)return s;}
   }catch(e){}
-  const z=zoriel();
-  return {chars:[z],activeId:z.id,log:[]};
+  return {chars:[],activeId:'',log:[]};
 }
 let saveWarned=false;
 function save(){
@@ -518,7 +480,7 @@ function save(){
       try{toast('⚠️ Não consegui salvar neste navegador (armazenamento cheio?). Exporta um backup JSON.')}catch(_){}}
   }
 }
-function char(){return state.chars.find(c=>c.id===state.activeId)||state.chars[0]}
+function char(){return state.chars.find(c=>c.id===state.activeId)||state.chars[0]||null}
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]))}
 function log(t){state.log.unshift({t,when:new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})});
   state.log=state.log.slice(0,80); save();}
@@ -594,21 +556,40 @@ function spendMp(c,cost){
 }
 
 /* ================= render geral ================= */
+function viewEmpty(){
+  return '<section class="card empty-hero">'+
+    '<span class="empty-hero-icon">🎲</span>'+
+    '<h2 class="empty-hero-title">Nenhum personagem ainda</h2>'+
+    '<p>Cria seu primeiro personagem pra montar a ficha, cadastrar skills e summons, equipar arma e rolar os dados da sessão.</p>'+
+    '<button class="big" data-act="char-new">＋ Criar personagem</button>'+
+    '<button class="big ghost" data-act="import">⬆️ Importar backup JSON</button>'+
+    '<input type="file" id="importFile" accept="application/json,.json" hidden>'+
+    '<div class="note">Tudo fica salvo neste navegador. Sem personagem de exemplo: a ficha nasce sua, do zero.</div>'+
+    '</section>';
+}
 function render(){
   const c=char();
-  document.documentElement.style.setProperty('--accent',c.accent||'#8b5cf6');
+  document.documentElement.style.setProperty('--accent',(c&&c.accent)||'#8b5cf6');
   const sel=document.getElementById('charSelect');
-  sel.innerHTML=state.chars.map(x=>'<option value="'+x.id+'"'+(x.id===c.id?' selected':'')+'>'+
-    esc(x.name)+(x.classe?' · '+esc(x.classe)+' '+x.level:'')+'</option>').join('');
-  document.getElementById('charHead').innerHTML=
-    (c.photo?'<img src="'+esc(c.photo)+'" alt="">':'<div class="avatar-fallback">'+esc(c.icon||'⚔️')+'</div>')+
-    '<div><h1>'+esc(c.name)+'<span class="level-badge">Nv. '+esc(c.level)+'</span></h1><div class="sub">'+
-    [esc(c.classe),esc(c.race),c.player?'jogador: '+esc(c.player):'']
-      .filter(Boolean).join(' · ')+'</div></div>';
+  sel.disabled=!c;
+  sel.innerHTML=c
+    ? state.chars.map(x=>'<option value="'+x.id+'"'+(x.id===c.id?' selected':'')+'>'+
+      esc(x.name)+(x.classe?' · '+esc(x.classe)+' '+x.level:'')+'</option>').join('')
+    : '<option value="">Nenhum personagem</option>';
+  const btnEdit=document.getElementById('btnEditChar');
+  if(btnEdit)btnEdit.disabled=!c;
+  document.getElementById('charHead').innerHTML=c
+    ? (c.photo?'<img src="'+esc(c.photo)+'" alt="">':'<div class="avatar-fallback">'+esc(c.icon||'⚔️')+'</div>')+
+      '<div><h1>'+esc(c.name)+'<span class="level-badge">Nv. '+esc(c.level)+'</span></h1><div class="sub">'+
+      [esc(c.classe),esc(c.race),c.player?'jogador: '+esc(c.player):'']
+        .filter(Boolean).join(' · ')+'</div></div>'
+    : '<div class="avatar-fallback">🎲</div>'+
+      '<div><h1>Sua ficha de RPG</h1><div class="sub">Crie o primeiro personagem pra começar</div></div>';
   document.querySelectorAll('#tabbar button').forEach(b=>b.classList.toggle('on',b.dataset.tab===tab));
   const app=document.getElementById('app');
   app.dataset.tab=tab;
-  if(tab==='sessao') app.innerHTML=viewSessao(c);
+  if(!c) app.innerHTML=viewEmpty();
+  else if(tab==='sessao') app.innerHTML=viewSessao(c);
   else if(tab==='ficha') app.innerHTML=viewFicha(c);
   else if(tab==='skills') app.innerHTML=viewSkills(c);
   else app.innerHTML=viewDados(c);
@@ -806,6 +787,7 @@ function viewFicha(c){
     ['⚡ Iniciativa',c.initiative],['🎂 Idade',c.age],['⚧ Gênero',c.gender]];
   h+='<div class="info-grid">'+info.filter(([,v])=>v!==''&&v!=null).map(([k,v])=>
     '<div class="info-cell"><span class="k">'+k+'</span><span class="v">'+esc(v)+'</span></div>').join('')+'</div>';
+  h+='<button class="big danger-ghost" data-act="char-del">🗑️ Excluir personagem</button>';
   h+='<div class="section-label">Cor de destaque</div><div class="swatch-row">'+
     ACCENTS.map(a=>'<button class="swatch'+(c.accent===a?' on':'')+'" style="background:'+a+';color:'+a+'" data-act="accent" data-v="'+a+'" aria-label="Cor '+a+'">'+(c.accent===a?'<span style="color:#fff">✓</span>':'')+'</button>').join('')+
     '</div></section>';
@@ -895,8 +877,7 @@ function viewFicha(c){
     '<div class="note">Tudo salva sozinho neste navegador (localStorage). Exporta o JSON pra guardar uma cópia ou levar pra outro aparelho — importar substitui os personagens atuais.</div>'+
     '<div class="btn-row"><button class="big ghost" data-act="export">⬇️ Exportar JSON</button>'+
     '<button class="big ghost" data-act="import">⬆️ Importar JSON</button></div>'+
-    '<input type="file" id="importFile" accept="application/json,.json" hidden>'+
-    '<button class="big danger-ghost" data-act="char-del">🗑️ Excluir este personagem</button></section>';
+    '<input type="file" id="importFile" accept="application/json,.json" hidden></section>';
   return h;
 }
 
@@ -1120,7 +1101,7 @@ function modalShell(title,bodyHtml,opts){
   form.innerHTML=bodyHtml+
     '<div class="modal-actions sticky-actions">'+
     '<button type="button" class="big ghost" id="modalCancel">'+esc(opts.cancelLabel||'Cancelar')+'</button>'+
-    (opts.onDelete?'<button type="button" class="big danger-ghost" id="modalDelete">Excluir</button>':'')+
+    (opts.onDelete?'<button type="button" class="big danger-ghost" id="modalDelete">'+esc(opts.deleteLabel||'Excluir')+'</button>':'')+
     '<button type="submit" class="big'+(opts.danger?' danger-ghost':'')+'">'+esc(opts.saveLabel||'Salvar')+'</button></div>';
   document.getElementById('modalWrap').hidden=false;
   document.getElementById('modalCancel').onclick=closeForm;
@@ -1204,7 +1185,8 @@ function editChar(c,isNew){
       '<input type="color" name="accentColor" value="'+esc(/^#[0-9a-f]{6}$/i.test(d.accent||'')?d.accent:'#8b5cf6')+'"></section>';
   }
   function paint(){
-    const form=modalShell(isNew?'Novo personagem':'Editar personagem',body());
+    const form=modalShell(isNew?'Novo personagem':'Editar personagem',body(),
+      isNew?{}:{deleteLabel:'🗑️ Excluir',onDelete:()=>deleteChar(c,()=>editChar(c,false))});
     form.oninput=()=>{
       read(form);
       document.documentElement.style.setProperty('--accent',d.accent||savedAccent);
@@ -1902,8 +1884,24 @@ function handleChange(c,ds,el){
     p.regen.active=el.checked; render();
   }
 }
+function deleteChar(c,onCancel){
+  if(!c)return;
+  const last=state.chars.length<=1;
+  confirmModal('Excluir personagem',
+    'Excluir '+c.name+' de vez? Skills, passivas, arma e inventário dele somem junto.'+
+    (last?' É o último personagem: o site volta pra tela de criar o primeiro.':''),
+    'Excluir',()=>{
+      state.chars=state.chars.filter(x=>x.id!==c.id);
+      state.activeId=state.chars.length?state.chars[0].id:'';
+      resetResults();render();
+      toast(last?'Personagem excluído.':'Personagem excluído — troquei pro próximo.');
+    },onCancel);
+}
 function handleAction(c,ds,el){
   const a=ds.act;
+  if(a==='char-new'){editChar(blankChar(),true);return}
+  if(a==='import'){const f=document.getElementById('importFile');if(f)f.click();return}
+  if(!c)return;
   if(a==='result-close'){clearResult(ds.key);render();return}
   if(a==='result-toggle'){
     if(resultCollapsed.has(ds.key)) resultCollapsed.delete(ds.key);
@@ -2060,15 +2058,7 @@ function handleAction(c,ds,el){
   }
   if(a==='accent'){c.accent=ds.v;render();return}
   if(a==='char-edit'){editChar(c,false);return}
-  if(a==='char-del'){
-    if(state.chars.length<=1){toast('Tem que sobrar pelo menos um personagem.');return}
-    confirmModal('Excluir personagem',
-      'Excluir '+c.name+' de vez? Skills, passivas e inventário dele somem junto.',
-      'Excluir',()=>{
-        state.chars=state.chars.filter(x=>x.id!==c.id);
-        state.activeId=state.chars[0].id;resetResults();render();
-      });return;
-  }
+  if(a==='char-del'){deleteChar(c);return}
   if(a==='filter-nature'){skillFilter.nature=ds.v;render();return}
   if(a==='filter-funcao'){skillFilter.funcao=ds.v;render();return}
   if(a==='free-roll'){rollFree(c,document.getElementById('freeFormula').value);return}
@@ -2083,7 +2073,6 @@ function handleAction(c,ds,el){
     setTimeout(()=>URL.revokeObjectURL(link.href),4000);
     toast('Backup exportado!');return;
   }
-  if(a==='import'){document.getElementById('importFile').click();return}
 }
 
 /* ================= início ================= */
@@ -2093,7 +2082,7 @@ if(typeof document!=='undefined'){
     state.activeId=e.target.value;resetResults();render();
   };
   document.getElementById('btnNewChar').onclick=()=>editChar(blankChar(),true);
-  document.getElementById('btnEditChar').onclick=()=>editChar(char(),false);
+  document.getElementById('btnEditChar').onclick=()=>{const c=char();if(c)editChar(c,false)};
   document.getElementById('modalClose').onclick=closeForm;
   document.getElementById('modalWrap').addEventListener('click',e=>{
     if(e.target.id==='modalWrap')closeForm();
@@ -2108,7 +2097,6 @@ if(typeof module!=='undefined' && module.exports){
   module.exports.abilityEditorHtml=abilityEditorHtml;
   module.exports.abilityPreviewHtml=abilityPreviewHtml;
   module.exports.blankChar=blankChar;
-  module.exports.zoriel=zoriel;
   module.exports.normalizeChar=normalizeChar;
   module.exports.viewSessao=viewSessao;
   module.exports.viewFicha=viewFicha;
@@ -2124,6 +2112,10 @@ if(typeof module!=='undefined' && module.exports){
   module.exports.editWeapon=editWeapon;
   module.exports.normalizeWeapon=normalizeWeapon;
   module.exports.normalizeState=normalizeState;
+  module.exports.loadState=loadState;
+  module.exports.viewEmpty=viewEmpty;
+  module.exports.deleteChar=deleteChar;
+  module.exports.getState=()=>state;
   module.exports.attrValue=attrValue;
   module.exports.equippedWeapon=equippedWeapon;
   module.exports.actionResultHtml=actionResultHtml;

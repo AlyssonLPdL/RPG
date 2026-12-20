@@ -480,3 +480,18 @@ details summary:hover{color:var(--txt)}
   box-shadow:0 0 0 1px color-mix(in srgb,var(--gold) 45%, transparent),0 8px 22px rgba(0,0,0,.32)}
 .result:has(.fail){border-color:color-mix(in srgb,var(--bad) 70%, var(--line));
   background:linear-gradient(160deg,color-mix(in srgb,var(--bad) 16%, var(--deep)),var(--deep) 68%)}
+
+/* ---------- tela inicial sem personagem ---------- */
+.empty-hero{text-align:center; padding:34px 22px 26px}
+.empty-hero-icon{display:flex; align-items:center; justify-content:center;
+  width:86px; height:86px; margin:2px auto 16px; border-radius:26px; font-size:44px;
+  background:linear-gradient(150deg,color-mix(in srgb,var(--accent) 78%, #fff),var(--accent));
+  border:2px solid var(--accent);
+  box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 24%, transparent),var(--shadow)}
+.empty-hero-title{justify-content:center; font-size:23px!important; margin-bottom:9px!important}
+.empty-hero p{color:var(--mut); font-size:15px; line-height:1.6; margin:0 auto 8px; max-width:430px}
+.empty-hero .big{max-width:430px; margin-left:auto; margin-right:auto; display:block}
+.empty-hero .note{max-width:430px; margin:13px auto 0}
+@media(min-width:900px){
+  #app>.empty-hero{grid-column:1 / -1; max-width:640px; width:100%; justify-self:center; margin-top:26px}
+}
