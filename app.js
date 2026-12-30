@@ -270,19 +270,25 @@ function normalizePericias(list){
     return {id,name,attr,bonus:found&&Number.isFinite(+found.bonus)?+found.bonus:0};
   });
 }
-/* Distribuição de pontos de perícia: total = 19 + Inteligência (bolinhas),
-   máximo 5 de bônus base em cada perícia. Bônus de passiva (ex.: Enganador
-   +3) é separado: não conta no total nem no limite. Personagem antigo ou
-   importado acima do permitido não perde pontos — só trava novos aumentos
-   até regularizar. */
+/* Distribuição de pontos de perícia: total = 19 + Inteligência (bolinhas)
+   + pontos extras liberados no botão ao lado do limite, máximo 5 de bônus
+   base em cada perícia. Bônus de passiva (ex.: Enganador +3) é separado:
+   não conta no total nem no limite. Personagem antigo ou importado acima
+   do permitido não perde pontos — só trava novos aumentos até regularizar. */
 const PERICIA_POINTS_BASE=19;
 const PERICIA_BONUS_MAX=5;
+function periciaExtraOf(c){
+  const extra=c?+c.periciaExtra:0;
+  return Number.isFinite(extra)&&extra>0?Math.floor(extra):0;
+}
 function periciaPoints(c){
   const int=c&&c.attrs&&Number.isFinite(+c.attrs.INT)?+c.attrs.INT:0;
-  const total=PERICIA_POINTS_BASE+int;
+  const extra=periciaExtraOf(c);
+  const baseTotal=PERICIA_POINTS_BASE+int;
+  const total=baseTotal+extra;
   const used=((c&&Array.isArray(c.pericias))?c.pericias:[])
     .reduce((s,p)=>s+(p&&Number.isFinite(+p.bonus)?+p.bonus:0),0);
-  return {int,total,used,remaining:total-used};
+  return {int,extra,baseTotal,total,used,remaining:total-used};
 }
 function canIncreasePericia(c,p){
   return !!p&&(Number.isFinite(+p.bonus)?+p.bonus:0)<PERICIA_BONUS_MAX&&
@@ -302,7 +308,7 @@ function mpCostWithEco(cost,eco){
   return Math.max(0,base-discount);
 }
 if(typeof module!=='undefined' && module.exports){
-  module.exports={parseFormula,rollFormula,formulaText,periciaGate,rollActionCore,parseHitFormula,rollSummonAttacksCore,EFFECT_TYPES,effectTypeLabel,normalizeEffect,effectSummary,SUMMON_ICONS,SKILL_ICONS,defaultSkillIcon,normalizeAbility,ecoOf,mpCostWithEco,FIXED_PERICIAS,fixedPericias,normalizePericias,PERICIA_POINTS_BASE,PERICIA_BONUS_MAX,periciaPoints,canIncreasePericia,canDecreasePericia};
+  module.exports={parseFormula,rollFormula,formulaText,periciaGate,rollActionCore,parseHitFormula,rollSummonAttacksCore,EFFECT_TYPES,effectTypeLabel,normalizeEffect,effectSummary,SUMMON_ICONS,SKILL_ICONS,defaultSkillIcon,normalizeAbility,ecoOf,mpCostWithEco,FIXED_PERICIAS,fixedPericias,normalizePericias,PERICIA_POINTS_BASE,PERICIA_BONUS_MAX,periciaExtraOf,periciaPoints,canIncreasePericia,canDecreasePericia};
 }
 
 /* ================= dados / estado ================= */
@@ -319,7 +325,7 @@ const LS_BACKUP_KEY='rpg-site-last-backup';
 
 function blankChar(){
   return {id:uid(),name:'Novo personagem',icon:'⚔️',player:'',classe:'',level:1,race:'',age:'',gender:'',
-    photo:'',accent:'#8b5cf6',hp:10,hpMax:10,mp:10,mpMax:10,eco:0,armor:0,initiative:0,round:1,
+    photo:'',accent:'#8b5cf6',hp:10,hpMax:10,mp:10,mpMax:10,eco:0,armor:0,initiative:0,round:1,periciaExtra:0,
     attrs:{FOR:1,DES:1,CON:1,INT:1,PRE:1},
     pericias:fixedPericias(),abilities:[],passives:[],buffs:[],items:[],weapons:[],equippedWeaponId:''};
 }
@@ -382,6 +388,7 @@ function normalizeChar(c){
   c.hp=Math.max(0,Math.min(c.hpMax,numOr(c.hp,c.hpMax)));
   c.mp=Math.max(0,Math.min(c.mpMax,numOr(c.mp,c.mpMax)));
   c.eco=ecoOf(c);
+  c.periciaExtra=periciaExtraOf(c);
   c.armor=numOr(c.armor,0); c.initiative=numOr(c.initiative,0);
   c.round=Math.max(1,Math.floor(numOr(c.round,1)));
   if(!c.attrs||typeof c.attrs!=='object') c.attrs={};
@@ -830,17 +837,20 @@ function viewFicha(c){
       '</span><button class="attr-roll-btn" data-act="attr-roll" data-k="'+k+'" aria-label="Rolar '+n+'" title="Rolar '+n+'">🎲</button></div>';
   }
   h+=resultBox('attr');
-  h+='<div class="note">O atributo diz quantos d20 você rola pra acertar (INT 4 = 4d20, vale o maior). Tocar na bolinha mais alta já preenchida diminui o atributo. A Inteligência define os pontos de perícia (19 + INT).</div></section>';
+  h+='<div class="note">O atributo diz quantos d20 você rola pra acertar (INT 4 = 4d20, vale o maior). Tocar na bolinha mais alta já preenchida diminui o atributo. A Inteligência define os pontos de perícia (19 + INT + extras do botão ＋ limite).</div></section>';
 
   const pp=periciaPoints(c);
   const ppPct=pp.total?Math.max(0,Math.min(100,100*pp.used/pp.total)):0;
   h+='<section class="card"><h2>🎯 Perícias <span class="mini">fixas · ajusta só o bônus</span></h2>';
-  h+='<div class="per-points'+(pp.remaining<0?' over':'')+'">Pontos: <b>'+pp.used+'/'+pp.total+'</b> · '+
+  h+='<div class="per-points'+(pp.remaining<0?' over':'')+'"><div class="per-points-top"><span>Pontos: <b>'+pp.used+'/'+pp.total+'</b> · '+
     (pp.remaining<0
-      ?'⚠️ <b>'+Math.abs(pp.remaining)+' acima do limite</b> — diminui alguma perícia ou sobe a INT pra regularizar'
-      :'restam <b>'+pp.remaining+'</b>')+
+      ?'⚠️ <b>'+Math.abs(pp.remaining)+' acima do limite</b> — diminui alguma perícia, sobe a INT ou aumenta o limite pra regularizar'
+      :'restam <b>'+pp.remaining+'</b>')+'</span>'+
+    '<span class="per-limit-ctl">'+
+    (pp.extra>0?'<button class="small-btn" data-act="pericia-limit" data-d="-1"'+(pp.remaining>0?'':' disabled title="Tira um ponto de alguma perícia antes de diminuir o limite"')+' aria-label="Diminuir limite de pontos de perícia">−</button>':'')+
+    '<button class="small-btn primary" data-act="pericia-limit" data-d="1" aria-label="Aumentar limite de pontos de perícia">＋ limite</button></span></div>'+
     '<div class="bar"><i style="width:'+ppPct+'%"></i></div>'+
-    '<span class="per-points-sub">Total = 19 + INT ('+pp.int+') · máx. '+PERICIA_BONUS_MAX+' em cada · bônus de passiva não conta</span></div>';
+    '<span class="per-points-sub">Total = 19 + INT ('+pp.int+')'+(pp.extra?' + '+pp.extra+' extra'+(pp.extra>1?'s':''):'')+' · máx. '+PERICIA_BONUS_MAX+' em cada · bônus de passiva não conta</span></div>';
   for(const p of c.pericias){
     const pb=passiveBonusFor(c,p);
     const canInc=canIncreasePericia(c,p), canDec=canDecreasePericia(p);
@@ -2040,12 +2050,22 @@ function handleAction(c,ds,el){
     }
     render();return;
   }
+  if(a==='pericia-limit'){
+    const d=+ds.d||0;
+    if(d>0) c.periciaExtra=periciaExtraOf(c)+1;
+    else if(d<0){
+      if(periciaExtraOf(c)<=0) return;
+      if(periciaPoints(c).remaining<=0){toast('Tira um ponto de alguma perícia antes de diminuir o limite.');return}
+      c.periciaExtra=periciaExtraOf(c)-1;
+    }else return;
+    render();return;
+  }
   if(a==='pericia-bonus'){
     const p=c.pericias.find(y=>y.id===ds.id); if(!p)return;
     const d=+ds.d||0, cur=Number.isFinite(+p.bonus)?+p.bonus:0;
     if(d>0){
       if(cur>=PERICIA_BONUS_MAX){toast(p.name+' já tá no limite de '+PERICIA_BONUS_MAX+'.');return}
-      if(periciaPoints(c).remaining<=0){toast('Sem pontos de perícia sobrando (19 + INT).');return}
+      if(periciaPoints(c).remaining<=0){toast('Sem pontos de perícia sobrando — aumenta o limite no botão ＋ limite.');return}
       p.bonus=Math.min(PERICIA_BONUS_MAX,cur+d);
     }else if(d<0){
       if(cur<=0)return;
